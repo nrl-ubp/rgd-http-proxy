@@ -26,16 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.TrustManagerFactory;
-import javax.net.ssl.X509TrustManager;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.GeneralSecurityException;
-import java.security.KeyStore;
-import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -219,31 +210,9 @@ public class TdsServerService {
 
     /** The TLS context towards the database server. */
     public static SSLContext backendTls(boolean trustServerCertificate, Optional<String> trustStoreFile,
-                                 Optional<String> trustStorePassword) {
-        try {
-            SSLContext context = SSLContext.getInstance("TLS");
-            if (trustServerCertificate) {
-                context.init(null, new TrustManager[]{new TrustAll()}, null);
-                return context;
-            }
-            Optional<String> file = trustStoreFile.filter(f -> !f.isBlank());
-            if (file.isEmpty()) {
-                context.init(null, null, null);
-                return context;
-            }
-            KeyStore store = KeyStore.getInstance("PKCS12");
-            char[] password = trustStorePassword.map(String::toCharArray).orElse(null);
-            try (InputStream in = Files.newInputStream(Path.of(file.get()))) {
-                store.load(in, password);
-            }
-            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            factory.init(store);
-            context.init(null, factory.getTrustManagers(), null);
-            return context;
-        } catch (GeneralSecurityException | IOException e) {
-            throw new IllegalStateException("Cannot build the TLS context towards the database server"
-                    + " (proxy.tds.backend.trust-store-file): " + e.getMessage(), e);
-        }
+                                        Optional<String> trustStorePassword) {
+        return TlsMaterialLoader.clientContext(trustServerCertificate, trustStoreFile, trustStorePassword,
+                "proxy.tds.backend.trust-store-file");
     }
 
     private KerberosAuthenticator kerberos() {
@@ -292,23 +261,5 @@ public class TdsServerService {
 
     public String failure() {
         return failure;
-    }
-
-    /** Accepts any certificate: proxy.tds.backend.trust-server-certificate=true. */
-    private static final class TrustAll implements X509TrustManager {
-        @Override
-        public void checkClientTrusted(X509Certificate[] chain, String authType) {
-            // Not a client.
-        }
-
-        @Override
-        public void checkServerTrusted(X509Certificate[] chain, String authType) {
-            // Trusted on purpose.
-        }
-
-        @Override
-        public X509Certificate[] getAcceptedIssuers() {
-            return new X509Certificate[0];
-        }
     }
 }

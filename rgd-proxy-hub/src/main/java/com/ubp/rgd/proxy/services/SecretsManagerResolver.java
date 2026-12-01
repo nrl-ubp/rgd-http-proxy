@@ -77,6 +77,25 @@ public class SecretsManagerResolver implements DefaultSecretsManagerProvider {
         return mappings.keySet();
     }
 
+    @Override
+    public Set<String> labels() {
+        return jurisdictions();
+    }
+
+    /** @throws IllegalArgumentException for a label the mapping file does not declare */
+    @Override
+    public UUID secretsManager(String label) {
+        if (label == null || label.isBlank()) {
+            return defaultSecretsManager;
+        }
+        UUID id = mappings.get(normalize(label));
+        if (id == null) {
+            throw new IllegalArgumentException("Unknown secrets manager label '" + label + "', the mapping file "
+                    + mappingFile + " declares " + mappings.keySet());
+        }
+        return id;
+    }
+
     /** @return the value used when a request does not carry the header, as written in the mapping file */
     public String defaultMapping() {
         return defaultKey;

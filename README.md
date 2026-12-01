@@ -431,6 +431,7 @@ the application, which assembles them into a **single uber-jar**,
 | `rgd-proxy-sqlgateway` | `rgd-proxy-sqlgateway` | The protocol-neutral logic of the SQL gateways (`com.ubp.rgd.proxy.sqlgateway`), shared by Flight SQL and TDS: the mapping configuration (`sqlgateway.config`), the `transform()` / `transform_search()` rewriting (`SqlTransformRewriter`), the value detokenizer (`ValueDetokenizer`), the token mapping index (`TokenIndexResolver`) and the TLS material loader. |
 | `rgd-proxy-flightsql` | `rgd-proxy-flightsql` | Flight SQL server (`com.ubp.rgd.proxy.flightsql`): the Arrow Flight SQL server and the detokenization of its Arrow record batches. The only module depending on Apache Arrow. Also holds the ODBC client package and the `PersonFlightSqlLoader` tool. |
 | `rgd-proxy-tds` | `rgd-proxy-tds` | TDS gateway (`com.ubp.rgd.proxy.tds`): a SQL Server endpoint, implementing the TDS protocol, for regular SQL Server clients. Pure Java. See [TDS gateway](#tds-gateway). |
+| `rgd-proxy-mongo` | `rgd-proxy-mongo` | MongoDB gateway (`com.ubp.rgd.proxy.mongo`): a MongoDB endpoint, implementing the MongoDB wire protocol, for regular MongoDB clients. BSON codecs only, no driver. See [MongoDB gateway](#mongodb-gateway). |
 | `rgd-proxy-queue` | `rgd-proxy-queue` | IBM MQ queue proxy (`com.ubp.rgd.proxy.queue`): the reactive pipelines of the routes, the IBM MQ connections (`IbmMqConnectionFactoryProvider`), the `/api/queue/routes` endpoints, the readiness check and the route configuration (`queue.config`). The only module depending on the IBM MQ client. See [IBM MQ queue proxy](#ibm-mq-queue-proxy). |
 | `rgd-proxy-hub` | `rgd-proxy-hub` | The application: proxy, `/transform`, WDX1, security. It depends on every feature module and builds the uber-jar. Its configuration is in `rgd-proxy-hub`; its tests include the Quarkus wiring tests of the features (`com.ubp.rgd.proxy.wiring`). |
 | `rgd-proxy-fuzzysearch` | `rgd-proxy-fuzzysearch` | Fuzzy search (`com.ubp.rgd.proxy.fuzzysearch`): fuzzy person search over the protected `PERSON` table, under `/api/fuzzy-search`. EclipseLink on its own `fuzzy-search` datasource, OpenSearch, FastText (JNI). JVM only: left out of the native builds. See [Fuzzy search](#fuzzy-search). |
@@ -446,6 +447,7 @@ configuration:
 | File transformation | `proxy.file-transform.enabled` (default `false`) |
 | Flight SQL server | `proxy.flight-sql.enabled` (default `false`) |
 | TDS gateway | `proxy.tds.enabled` (default `false`) |
+| MongoDB gateway | `proxy.mongo.enabled` (default `false`) |
 | IBM MQ queue proxy | `proxy.queue.enabled` (default `false`) |
 | Fuzzy search (JVM builds only) | `fuzzy-search.enabled` (default `false`) |
 
@@ -1211,6 +1213,238 @@ connection, and the gateway removes that request, which logs at DEBUG.
 - An integration test against a real SQL Server needs Docker (`mcr.microsoft.com/mssql/server`), which the
   build does not require: the module is tested end to end with the real Microsoft JDBC driver against a
   scripted SQL Server, in all the encryption modes.
+
+## MongoDB gateway
+
+The MongoDB gateway lets **any MongoDB client** work with protected collections **without special driver**:
+the official drivers, `mongosh` and Compass. It implements the MongoDB wire protocol, so to a client it is a
+MongoDB server. It relays every connection to the real server (`proxy.mongo.backend.*`) and:
+
+- **protects** the values of the configured collections on their way to the server: the documents of an
+  `insert`, the replacement documents and update operators of an `update` / `findAndModify`, and the values
+  the query filters compare with them, so that a query with clear values finds the stored tokens;
+- **unprotects** them on their way back: the batches of a `find`, `aggregate` or `getMore`, the document of a
+  `findAndModify`, and the values of a `distinct`;
+- replaces the **`$transform` / `transform()`** calls of any request by their token.
+
+The values are found with the same `entity-transform-configs` (JSON paths) as the HTTP proxy, and transformed
+by the selected transformer (`proxy.transform.impl`), one call per message. The authentication (SCRAM-SHA-256,
+SCRAM-SHA-1, LDAP `PLAIN`) is the server's own, relayed as it is: each user keeps their own MongoDB identity
+and rights. Sessions, transactions and retryable writes go through untouched.
+
+It is part of the `rgd-proxy-mongo` module (pure Java, the BSON codecs only), and disabled by default:
+`proxy.mongo.enabled=true` starts it.
+
+### The protected collections
+
+`proxy.mongo.transform-config-file` (default `./config/mongo_transform_config.json`) lists the protected
+collections:
+
+```json
+{
+  "transform-function": {
+    "secrets-manager": "CH",
+    "right-context": {"Target": "WDX1", "Module": "MongoGateway", "Right": "Transform"},
+    "processing-context": {"Action": "Protect", "Target": "WDX1", "Module": "MongoGateway"}
+  },
+  "collections": [
+    {
+      "collections": ["wdx1.persons", "*.clients"],
+      "secrets-manager": "CH",
+      "before": {"active": true, "right-context": {...}, "processing-context": {"Action": "Protect", ...}},
+      "after":  {"active": true, "right-context": {...}, "processing-context": {"Action": "Unprotect", ...}},
+      "entity-transform-configs": [
+        {"json-path": "$.lastName", "rps-class-name": "Person", "rps-property-name": "ShortString"},
+        {"json-path": "$.birthDate", "rps-class-name": "Person", "rps-property-name": "Date"},
+        {"json-path": "$.addresses[*].city", "rps-class-name": "Person", "rps-property-name": "ShortString"},
+        {"json-path": "$.email", "rps-class-name": "Person", "rps-property-name": "Email"}
+      ]
+    }
+  ]
+}
+```
+
+- **`collections`**: namespace patterns, `database.collection`, `*.collection` or `database.*`. The first
+  entry matching a namespace applies.
+- **`before`** / **`after`**: the contexts of the transformation of the requests and of the replies. A phase
+  that is absent or not active is not performed: with only `after`, the gateway unprotects data that
+  something else protected, and the filters are left clear.
+- **`entity-transform-configs`**: the values to protect, as for the HTTP proxy, `extract-regex` included. A
+  path pointing to an array of values (`$.tags`) protects each of them.
+- **`secrets-manager`**: the secrets manager the collections are protected with, as a label of the
+  secrets manager mapping file (`proxy.transform.http-secrets-manager-mapping-file`, the labels of the
+  `X-Proxy-Jurisdiction` header, such as `CH` or `LU`); its `default-mapping` when absent. An unknown label
+  fails startup. Unprotecting does not use it: see [With RPS](#with-rps).
+- **`transform-function`**: the contexts of the `$transform` calls, their action defaulting to `Protect`, and
+  the `secrets-manager` label of the calls whose jurisdiction is empty.
+
+A file that cannot be read, or that holds an invalid pattern, JSON path or regex, fails startup when the
+gateway is enabled. A missing file only logs a warning, and nothing is protected.
+
+### What is transformed
+
+| Request | `before`: protected | Reply | `after`: unprotected |
+| --- | --- | --- | --- |
+| `insert` | the documents | `find`, `aggregate`, `getMore` | the documents of the batches |
+| `update` | `q`; `u` as a replacement document, or its `$set`, `$setOnInsert`, `$min`, `$max`, `$push` and `$addToSet` (with `$each`) | `findAndModify` | the document |
+| `findAndModify` | `query`; `update` as above | `distinct` | the values, when the key is protected |
+| `delete` | `q` | | |
+| `find`, `count`, `distinct` | `filter` / `query` | | |
+| `aggregate` | the leading `$match` stages | | |
+| `bulkWrite` (MongoDB 8) | as `insert`, `update`, `delete`, per namespace | | |
+
+- **Filters**: a configured path names a field in dotted notation (`$.addresses[*].city` is `addresses.city`).
+  The values compared with it by equality are protected: `{field: value}`, `$eq`, `$ne`, `$in`, `$nin`, `$all`,
+  also inside `$and`, `$or`, `$nor`, `$not` and `$elemMatch`. A range (`$gt`...) or a `$regex` cannot compare
+  tokens: it is left as it is (use `$transform_search` for a prefix search). This only finds the stored values
+  with a deterministic tokenization, which FPE is.
+- **Update operators**: the positional operators and indexes are ignored when matching the field
+  (`addresses.$[].city`, `addresses.0.city` are `addresses.city`). The operators that would write a value the
+  gateway cannot protect (`$inc`, `$mul`, `$bit`, `$currentDate`, `$rename` to or from a protected field) are
+  **refused** on a protected field, as is an update made of an aggregation pipeline on a configured collection.
+  The equality of a whole document holding protected fields (`{addresses: {city: 'Paris'}}`, which an upsert
+  copies into the document it inserts) is protected too.
+- **Types**: only the date part of a date is transformed, its time of day is kept, and a protected date is
+  still a BSON date. A protected number keeps its BSON type when it is exact there (an `int` whose protected
+  value does not fit becomes a `long`), else it is stored as an exact `decimal`: a token never loses a digit.
+  See [With RPS](#with-rps) for what RPS does with them.
+- **Aggregations**: the documents of the result are unprotected wherever the configured paths still apply; a
+  stage that renames or computes fields (`$project`, `$group`, `$lookup`...) produces fields the paths do not
+  name.
+
+### `$transform` and `transform()`
+
+BSON has no functions, so a call is written either as an operator document or as a string holding a call and
+nothing else (handy in `mongosh` and Compass):
+
+```javascript
+db.persons.find({lastName: {$transform: ['Person', 'ShortString', 'CH', 'Dupont']}})
+db.persons.find({lastName: "transform('Person', 'ShortString', 'CH', 'Dupont')"})
+db.notes.find({author: {$transform_search: ['Person', 'ShortString', 'CH', 'Dupont']}})
+// a mongosh helper
+const transform = (c, p, j, v) => ({$transform: [c, p, j, v]})
+```
+
+The arguments are the RPS class, the RPS property, the jurisdiction and the text. The jurisdiction is a
+label of the secrets manager mapping file, as for the `X-Proxy-Jurisdiction` header: it selects the secrets
+manager the text is protected with; an empty one selects the `secrets-manager` of `transform-function`, then
+the `default-mapping`. An unknown jurisdiction is answered with error 50000. To find documents protected
+by a collection, give its jurisdiction: the same secrets manager gives the same token. The calls are
+replaced by the token, before anything else and in any collection; a value produced that way is
+never protected a second time. `$transform_search` becomes a regular expression matching the values starting
+with the first 9 characters of the token. A malformed call is answered with error 50000.
+
+### With RPS
+
+The gateway works with both transformers; RPS differs from FPE on these points:
+
+- **Token formats**: RPS writes a token per property kind: `RG{...-AB}` for short texts,
+  `RG{...}@example.com` for e-mails, `RPSDOC+...+RPSDOC` for documents, `-888...8888` for numbers, another
+  `yyyy-MM-dd` for dates. A value protected whole (no `extract-regex`) is unprotected whole, so that every
+  format is found; the engine hands back unchanged what is not one of its tokens. With an `extract-regex`, the
+  `RG{...}` tokens are located in the value, as in the HTTP proxy.
+- **Types**: a date stays a BSON date (an RPS date token is a date), with its time of day. A number becomes a
+  `-888...8888` token, stored as an exact `decimal`, and comes back in the narrowest type holding the clear
+  value exactly: `int`, `long`, `double` for a value written with a fraction, else `decimal`. A value the
+  property protects as text (an `RG{...}` token) is stored as a string and comes back as a string.
+- **Secrets managers**: the values are protected with the `secrets-manager` of their collection set (or the
+  jurisdiction of `transform()`). They are unprotected with the secrets manager that created each token,
+  looked up as for the Flight SQL results (see
+  [Resolving the secrets manager of a token](#resolving-the-secrets-manager-of-a-token)): one engine call per
+  secrets manager, so the documents of several jurisdictions can be read together. This needs the lookup
+  databases (`quarkus.mongodb.connection-string`, `proxy.secrets-manager-lookup.mongodb.database` and the
+  `secrets-manager-lookup` datasource) and `proxy.transform.client-id`. A token that cannot be resolved fails
+  the reply with error 50002, without handing back anything of it. In a configured date field, a date that is
+  not a token cannot be told apart from one, and fails the same way.
+- **Filters** find the stored tokens because a value always gives the same token with the same secrets
+  manager: a filter is protected with the secrets manager of its collection set, and does not find documents
+  protected with another one.
+
+The gateway is tested with RPS against the real MongoDB of the tests through the real
+`RPSEndPointTransformer` and token resolver, in front of a simulated engine writing these token formats
+(`RpsRealServerTest`); `MongoGatewayRpsEndToEndTest` of `rgd-proxy-hub` runs the application against the RPS
+engine of its configuration when it is reachable.
+
+### Configuration
+
+| Property | Description |
+| --- | --- |
+| `proxy.mongo.enabled` | Starts the gateway (default `false`). |
+| `proxy.mongo.host` / `proxy.mongo.port` | Where it listens (default `0.0.0.0:27018`). |
+| `proxy.mongo.backend.host` / `proxy.mongo.backend.port` | The real server: a mongod, a mongos or the primary of a replica set (default `localhost:27017`). |
+| `proxy.mongo.backend.tls` | TLS towards the server (default `false`). |
+| `proxy.mongo.backend.tls-allow-invalid-certificates` | Accept any certificate of the server, and do not check its host name (default `false`). |
+| `proxy.mongo.backend.trust-store-file` / `-password` | PKCS12 trust store of the certificate of the server; the JVM's trust store when absent. |
+| `proxy.mongo.backend.connect-timeout` | Default `10s`. |
+| `proxy.mongo.tls.mode` | TLS towards the clients, as the `net.tls.mode` of a mongod: `requireTLS` (default), `allowTLS` (both, told apart on the same port) or `disabled`. |
+| `proxy.mongo.tls.*` | The certificate presented to the clients: `key-store-file` / `key-store-password` / `key-store-alias`, or `cert-chain-file` / `private-key-file` (PKCS#8 PEM). Required unless `tls.mode=disabled`: the gateway does not start in clear text by accident. |
+| `proxy.mongo.transform-config-file` | The protected collections, see above. |
+| `proxy.mongo.max-connections` | Connections beyond are refused (default `500`; a driver opens a pool per client, plus its monitoring connections). |
+| `proxy.mongo.idle-timeout` | Connections without any request for that long are closed (default `30m`, `0` to never close them). |
+| `proxy.mongo.max-message-size` | The largest message accepted (default 48 000 000 bytes, as a server). |
+
+The readiness check `MongoDB gateway` (`/health/ready`) is up when the gateway listens, or when it is disabled.
+
+### Connecting
+
+```text
+mongosh      mongosh "mongodb://alice@gateway.example.com:27018/wdx1?tls=true&authSource=admin"
+Java         MongoClients.create("mongodb://alice:...@gateway.example.com:27018/wdx1?tls=true")
+Compass      mongodb://alice@gateway.example.com:27018/?tls=true
+```
+
+Connect to the gateway as to a standalone server: **without `replicaSet` nor `directConnection=false`**. The
+gateway removes the topology (`setName`, `hosts`, `primary`...) from the `hello` replies, so that the drivers
+never connect to the members of the replica set directly, bypassing the protection. For the same reason it
+never negotiates compression, and refuses the legacy opcodes (`OP_INSERT`, `OP_UPDATE`...) and the load
+balanced mode (`loadBalanced=true`).
+
+The gateway answers its own errors as a server would, with a command error: 50000 (`RgdGatewayError`: a
+malformed `$transform`, an update pipeline, a request it cannot read), 50001 (`RgdTransformError`: the
+transformer failed on the request, which is not sent) and 50002 (`RgdReplyTransformError`: a reply could not
+be unprotected; it is replaced by the error rather than handed back partly protected).
+
+### Testing against a real server
+
+`rgd-proxy-mongo` is tested against a scripted server, and against a real MongoDB with the real Java driver
+(`MongoGatewayRealServerTest`, run with FPE by `FpeRealServerTest` and with RPS by `RpsRealServerTest`): it
+checks, by reading the collection directly, that the server stores protected values. The application wiring
+is tested by `MongoGatewayFpeEndToEndTest` and `MongoGatewayRpsEndToEndTest` of `rgd-proxy-hub`, against the
+MongoDB of its own configuration (`proxy.mongo.backend.*`); they are skipped when it, or the RPS engine, is
+not reachable. The server of the module tests is configured in `rgd-proxy-mongo/src/test/resources/mongo-it.properties`:
+
+```properties
+mongo.it.url=mongodb://localhost:27017/local
+mongo.it.username=
+mongo.it.password=
+mongo.it.auth-source=admin
+mongo.it.database=rgd_gateway_it
+mongo.it.create-test-user=true
+mongo.it.tls=false
+mongo.it.tls-allow-invalid-certificates=true
+mongo.it.required=false
+```
+
+Every key can be overridden by a system property (`mvn test -pl rgd-proxy-mongo -Dmongo.it.url=...`) or an
+environment variable (`MONGO_IT_URL`, `MONGO_IT_PASSWORD`...). The test database is dropped at the end, and the
+test user (a SCRAM-SHA-256 login through the gateway) removed. The tests are skipped when the server is not
+reachable, unless `mongo.it.required=true`. A local server:
+
+```bash
+podman run -d --name mongodb -p 27017:27017 docker.io/mongodb/mongodb-community-server:latest
+```
+
+### Limits of the MongoDB gateway
+
+- **Not supported**: X.509 client certificates (the client's TLS ends at the gateway) and Kerberos (`GSSAPI`)
+  authentication, the load balanced mode, wire compression, the legacy opcodes.
+- **Not transformed**: change streams, `$out` / `$merge` (the server writes them itself), GridFS, `explain`,
+  `mapReduce`, the `$lookup` results, and the values of a filter compared by range or regular expression.
+- With RPS, a number comes back in the narrowest type holding it, which may differ from the type it was
+  written with (a `decimal` holding `42` comes back as an `int`), and unprotecting needs the token lookup
+  databases (see [With RPS](#with-rps)).
+- A client that connects directly to the server, rather than through the gateway, reads and writes the stored
+  values as they are.
 
 ## Fuzzy search
 

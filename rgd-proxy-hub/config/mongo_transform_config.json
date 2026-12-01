@@ -1,0 +1,77 @@
+{
+  "transform-function": {
+    "right-context": {
+      "Target": "WDX1",
+      "Module": "MongoGateway",
+      "Right": "Transform"
+    },
+    "processing-context": {
+      "Action": "Protect",
+      "Target": "WDX1",
+      "Module": "MongoGateway"
+    },
+    "secrets-manager": "CH"
+  },
+  "collections": [
+    {
+      "collections": [
+        "wdx1.persons",
+        "*.clients"
+      ],
+      "secrets-manager": "CH",
+      "before": {
+        "active": true,
+        "right-context": {
+          "Target": "WDX1",
+          "Module": "MongoGateway",
+          "Right": "Transform"
+        },
+        "processing-context": {
+          "Action": "Protect",
+          "Target": "WDX1",
+          "Module": "MongoGateway"
+        }
+      },
+      "after": {
+        "active": true,
+        "right-context": {
+          "Target": "WDX1",
+          "Module": "MongoGateway",
+          "Right": "Transform"
+        },
+        "processing-context": {
+          "Action": "Unprotect",
+          "Target": "WDX1",
+          "Module": "MongoGateway"
+        }
+      },
+      "entity-transform-configs": [
+        {
+          "json-path": "$.lastName",
+          "rps-class-name": "Person",
+          "rps-property-name": "ShortString"
+        },
+        {
+          "json-path": "$.firstName",
+          "rps-class-name": "Person",
+          "rps-property-name": "ShortString"
+        },
+        {
+          "json-path": "$.birthDate",
+          "rps-class-name": "Person",
+          "rps-property-name": "Date"
+        },
+        {
+          "json-path": "$.addresses[*].city",
+          "rps-class-name": "Person",
+          "rps-property-name": "ShortString"
+        },
+        {
+          "json-path": "$.email",
+          "rps-class-name": "Person",
+          "rps-property-name": "Email"
+        }
+      ]
+    }
+  ]
+}

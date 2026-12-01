@@ -46,6 +46,16 @@ class SecretsManagerResolverTest {
     }
 
     @Test
+    @DisplayName("The labels of the mapping file name their secrets manager, for the modules outside HTTP")
+    void labels() {
+        assertEquals(java.util.Set.of("CH", "LU"), resolver.labels());
+        assertEquals(CH, resolver.secretsManager(" ch "));
+        assertEquals(LU, resolver.secretsManager(""), "a blank label is the default mapping");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolver.secretsManager("MC"));
+        assertTrue(e.getMessage().contains("MC"), e.getMessage());
+    }
+
+    @Test
     @DisplayName("An unknown value is a 400")
     void unknownValue() {
         UnknownSecretsManagerException e =

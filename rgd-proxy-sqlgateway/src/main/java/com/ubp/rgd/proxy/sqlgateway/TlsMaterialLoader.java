@@ -16,6 +16,9 @@ import java.security.KeyStore;
 import java.security.spec.PKCS8EncodedKeySpec;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
@@ -149,6 +152,61 @@ public final class TlsMaterialLoader {
                 throw new TlsConfigurationException("Cannot build a TLS context from " + description + ": "
                         + e.getMessage(), e);
             }
+        }
+    }
+
+    /**
+     * The client side TLS context a gateway connects to its database server with.
+     *
+     * @param trustAll       accept any certificate, as a driver's {@code trustServerCertificate=true}
+     * @param trustStoreFile a PKCS12 trust store, the JVM's default trust store when absent
+     * @param property       the property naming the trust store, for the messages
+     * @throws TlsConfigurationException when the trust store cannot be read
+     */
+    public static SSLContext clientContext(boolean trustAll, Optional<String> trustStoreFile,
+                                           Optional<String> trustStorePassword, String property) {
+        try {
+            SSLContext context = SSLContext.getInstance("TLS");
+            if (trustAll) {
+                context.init(null, new TrustManager[]{new TrustAll()}, null);
+                return context;
+            }
+            Optional<String> file = trustStoreFile == null ? Optional.empty()
+                    : trustStoreFile.filter(f -> !f.isBlank());
+            if (file.isEmpty()) {
+                context.init(null, null, null);
+                return context;
+            }
+            KeyStore store = KeyStore.getInstance(KEYSTORE_TYPE);
+            char[] password = trustStorePassword == null ? null : trustStorePassword.map(String::toCharArray).orElse(null);
+            try (InputStream in = Files.newInputStream(Path.of(file.get()))) {
+                store.load(in, password);
+            }
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            factory.init(store);
+            context.init(null, factory.getTrustManagers(), null);
+            return context;
+        } catch (GeneralSecurityException | IOException e) {
+            throw new TlsConfigurationException("Cannot build the TLS context towards the database server ("
+                    + property + "): " + e.getMessage(), e);
+        }
+    }
+
+    /** Accepts any certificate, on purpose. */
+    private static final class TrustAll implements X509TrustManager {
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType) {
+            // Not a server.
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType) {
+            // Trusted on purpose.
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            return new X509Certificate[0];
         }
     }
 

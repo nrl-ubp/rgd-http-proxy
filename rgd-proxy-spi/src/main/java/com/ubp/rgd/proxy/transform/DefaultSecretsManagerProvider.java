@@ -1,5 +1,6 @@
 package com.ubp.rgd.proxy.transform;
 
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -13,4 +14,23 @@ public interface DefaultSecretsManagerProvider {
 
     /** @return the default secrets manager, {@code null} to let the engine use its own default */
     UUID defaultSecretsManager();
+
+    /**
+     * The secrets manager a label of the mapping file names, such as {@code CH}.
+     *
+     * @param label the label, case-insensitive; blank for the default secrets manager
+     * @return the secrets manager, {@code null} to let the engine use its own default
+     * @throws IllegalArgumentException when the mapping file has no such label
+     */
+    default UUID secretsManager(String label) {
+        if (label == null || label.isBlank()) {
+            return defaultSecretsManager();
+        }
+        throw new IllegalArgumentException("Unknown secrets manager label '" + label + "'");
+    }
+
+    /** @return the labels the mapping file declares */
+    default Set<String> labels() {
+        return Set.of();
+    }
 }
