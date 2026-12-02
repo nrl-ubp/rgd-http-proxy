@@ -1409,9 +1409,25 @@ be unprotected; it is replaced by the error rather than handed back partly prote
 `rgd-proxy-mongo` is tested against a scripted server, and against a real MongoDB with the real Java driver
 (`MongoGatewayRealServerTest`, run with FPE by `FpeRealServerTest` and with RPS by `RpsRealServerTest`): it
 checks, by reading the collection directly, that the server stores protected values. The application wiring
-is tested by `MongoGatewayFpeEndToEndTest` and `MongoGatewayRpsEndToEndTest` of `rgd-proxy-hub`, against the
-MongoDB of its own configuration (`proxy.mongo.backend.*`); they are skipped when it, or the RPS engine, is
-not reachable. The server of the module tests is configured in `rgd-proxy-mongo/src/test/resources/mongo-it.properties`:
+is tested by `MongoGatewayFpeEndToEndTest` and `MongoGatewayRpsEndToEndTest` of `rgd-proxy-hub`; they are
+skipped when the MongoDB, or the RPS engine, is not reachable. Their MongoDB is configured in
+`rgd-proxy-hub/src/test/resources/mongo-it.properties` (it sets `proxy.mongo.backend.*` and
+`quarkus.mongodb.connection-string`, and the test client logs in through the gateway with the same credentials):
+
+```properties
+mongo.it.host=localhost
+mongo.it.port=27017
+mongo.it.username=
+mongo.it.password=
+mongo.it.auth-source=admin
+mongo.it.tls=false
+mongo.it.tls-allow-invalid-certificates=false
+```
+
+Every key can be overridden by a system property or an environment variable (`MONGO_IT_HOST`, `MONGO_IT_PASSWORD`...),
+e.g. `mvn test -pl rgd-proxy-hub -Dtest='MongoGateway*EndToEndTest' -Dmongo.it.host=mongo.example.com -Dmongo.it.username=it -Dmongo.it.password=...`.
+
+The server of the module tests is configured in `rgd-proxy-mongo/src/test/resources/mongo-it.properties`:
 
 ```properties
 mongo.it.url=mongodb://localhost:27017/local
