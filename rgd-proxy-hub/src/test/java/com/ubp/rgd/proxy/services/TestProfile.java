@@ -37,6 +37,7 @@ public class TestProfile implements QuarkusTestProfile {
 
         props.putAll(Map.of("proxy.file-transform.enabled","true",
                             "proxy.file-transform.config-file","./src/test/resources/file_transform_config.json"));
+        props.put("proxy.file-transform.talend-config-file", "");
 
         // Flight SQL stays disabled unless a profile enables it; a free port keeps the tests away from
         // a proxy that may be running on the machine and force the config not to start the sql server extentsion

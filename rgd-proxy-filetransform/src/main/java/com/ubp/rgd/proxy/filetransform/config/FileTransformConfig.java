@@ -15,6 +15,18 @@ public class FileTransformConfig {
     @JsonProperty(value = "name")
     private String name;
 
+    @JsonProperty("format")
+    private String format = "JSON";
+
+    @JsonProperty("talend-map-file")
+    private String talendMapFile;
+
+    @JsonProperty("work-in-progress-directory")
+    private String workInProgressDirectory;
+
+    @JsonProperty("success-directory")
+    private String successDirectory;
+
     @JsonProperty(value = "source-directory")
     private String sourceDirectory;
 
@@ -49,8 +61,40 @@ public class FileTransformConfig {
         return name;
     }
 
+    public String getFormat() {
+        return format;
+    }
+
+    public String getTalendMapFile() {
+        return talendMapFile;
+    }
+
+    public String getWorkInProgressDirectory() {
+        return workInProgressDirectory;
+    }
+
+    public String getSuccessDirectory() {
+        return successDirectory;
+    }
+
     public void setName(String name) {
         this.name = name;
+    }
+
+    public void setFormat(String format) {
+        this.format = format;
+    }
+
+    public void setTalendMapFile(String talendMapFile) {
+        this.talendMapFile = talendMapFile;
+    }
+
+    public void setWorkInProgressDirectory(String workInProgressDirectory) {
+        this.workInProgressDirectory = workInProgressDirectory;
+    }
+
+    public void setSuccessDirectory(String successDirectory) {
+        this.successDirectory = successDirectory;
     }
 
     public String getSourceDirectory() {

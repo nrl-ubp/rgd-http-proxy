@@ -66,6 +66,16 @@ public final class QueueConfigLoader {
             if (route.getConcurrency() < 1) {
                 errors.add(label + ": concurrency must be at least 1");
             }
+            if (!route.isConsumerEnabled()) {
+                continue;
+            }
+            if (route.getMaxTransformValues() < 1) {
+                errors.add(label + ": max-transform-values must be at least 1");
+            }
+            if (route.getMaxRedeliveries() < 1) {
+                errors.add(label + ": max-redeliveries must be at least 1");
+            }
+            checkMappings(label, route, errors);
             checkAction(label, route, errors);
             checkEndpoint(label, "input", route.getInput(), true, errors, credentials, properties);
             checkEndpoint(label, "output", route.getOutput(), true, errors, credentials, properties);
@@ -79,6 +89,20 @@ public final class QueueConfigLoader {
             throw invalid(source, errors);
         }
         return new QueueConfiguration(List.copyOf(routes), Map.copyOf(credentials));
+    }
+
+    private static void checkMappings(String label, QueueRouteConfig route, List<String> errors) {
+        for (int i = 0; i < route.getEntityTransformConfigs().size(); i++) {
+            QueueEntityTransformConfig mapping = route.getEntityTransformConfigs().get(i);
+            if ((mapping.getJsonPath() == null || mapping.getJsonPath().isBlank())
+                    && (mapping.getXmlPath() == null || mapping.getXmlPath().isBlank())) {
+                errors.add(label + ": entity-transform-configs[" + i + "] requires json-path or path");
+            }
+            if (mapping.getRpsClassName() == null || mapping.getRpsClassName().isBlank()
+                    || mapping.getRpsPropertyName() == null || mapping.getRpsPropertyName().isBlank()) {
+                errors.add(label + ": entity-transform-configs[" + i + "] requires RPS class and property names");
+            }
+        }
     }
 
     private static void checkAction(String label, QueueRouteConfig route, List<String> errors) {

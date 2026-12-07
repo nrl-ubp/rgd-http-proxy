@@ -1,0 +1,26 @@
+[
+  {
+    "name": "PMS_TOKENIZATION",
+    "source-directory": "./data/pms/in",
+    "target-directory": "./data/pms/out",
+    "error-directory": "./data/pms/error",
+    "work-in-progress-directory": "./data/pms/temp",
+    "success-directory": "./data/pms/success",
+    "work-in-progress-suffix": ".processing",
+    "file-pattern": ".*\\.imp$",
+    "format": "TALEND_IMP",
+    "talend-map-file": "./config/talendmap.properties",
+    "preserve-directory-structure": false,
+    "scan-interval-seconds": 0,
+    "right-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Right": "Transform"
+    },
+    "processing-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Action": "Protect"
+    }
+  }
+]

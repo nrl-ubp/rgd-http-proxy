@@ -1,0 +1,21 @@
+{
+  "root-context": "/proxy",
+  "proxies": [
+    {
+      "name": "WDX1",
+      "root-path-context": "/wdx",
+      "enabled": true,
+      "target-server": "wdxev2.corp.ubp.ch",
+      "target-server-port": 443,
+      "target-api-transform-config-file": "./config/wdx1-transform-config-r14.4.1.json"
+    },
+    {
+      "name": "PersonServer",
+      "root-path-context": "/person",
+      "enabled": true,
+      "target-server": "localhost",
+      "target-server-port": 443,
+      "target-api-transform-config-file": "./config/rps_transform_config.json"
+    }
+  ]
+}

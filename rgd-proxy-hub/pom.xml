@@ -8,7 +8,7 @@
     <parent>
         <groupId>com.ubp.rgd.proxy</groupId>
         <artifactId>rgd-http-proxy-parent</artifactId>
-        <version>2.0.0</version>
+        <version>2.0.1</version>
     </parent>
 
     <!-- artifactId kept: the runner jar is still target/rgd-http-proxy-<version>-runner.jar -->
@@ -46,6 +46,10 @@
         <dependency>
             <groupId>com.ubp.rgd.proxy</groupId>
             <artifactId>rgd-proxy-filetransform</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.ubp.rgd.proxy</groupId>
+            <artifactId>rgd-proxy-talend</artifactId>
         </dependency>
         <dependency>
             <groupId>com.ubp.rgd.proxy</groupId>
@@ -230,12 +234,10 @@
                 <artifactId>quarkus-maven-plugin</artifactId>
                 <extensions>true</extensions>
                 <configuration>
-                    <!-- The build-time settings (Swagger UI, OpenAPI paths...) are read from
-                         config/application.properties relative to the current directory: name the
-                         file explicitly so that the build works from the reactor root as well as from this directory.
-                         Build only: at runtime the file is still ./config/application.properties. -->
+                    <!-- The reactor build runs from the repository root; this file supplies
+                        Quarkus build-time settings. Runtime configuration remains external. -->
                     <systemProperties>
-                        <quarkus.config.locations>${project.basedir}/config/application.properties</quarkus.config.locations>
+                        <quarkus.config.locations>./rgd-proxy-hub/config/application.properties</quarkus.config.locations>
                     </systemProperties>
                 </configuration>
                 <executions>

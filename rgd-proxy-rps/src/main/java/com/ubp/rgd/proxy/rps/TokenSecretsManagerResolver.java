@@ -56,8 +56,8 @@ public class TokenSecretsManagerResolver {
 
     private static final String RPSDOC_PREFIX = "RPSDOC+";
     private static final String RPSDOC_SUFFIX = "+RPSDOC";
-    private static final String SEQUENCE_PREFIX = "-888";
-    private static final String SEQUENCE_SUFFIX = ".8888";
+    private static final String NUMERIC_PREFIX = "-888";
+    private static final String NUMERIC_SUFFIX = ".8888";
     private static final Pattern RG_TOKEN = Pattern.compile("RG\\{[^{}]+}");
     private static final Pattern EMAIL_TOKEN = Pattern.compile("RG\\{[^{}]+}@example\\.com");
     private static final Pattern DATE_TOKEN = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -69,13 +69,15 @@ public class TokenSecretsManagerResolver {
         /** {@code RPSDOC+...+RPSDOC}, found by the MD5 of its value. */
         RPSDOC("SecretManagerTransformations"),
         /** {@code -888...8888}. */
-        SEQUENCE("SequenceToken"),
+        NUMERIC("SequenceToken"),
         /** {@code RG{...}@example.com}. */
         EMAIL_UID("EmailUidTokens"),
         /** A raw {@code yyyy-MM-dd} date. */
         DATE("DateTokenV2s"),
         /** {@code RG{...-XY}}: the letters after the last dash are the token number. */
         SHIFTED_OPE("ShiftedOPEShortTokens"),
+        /** {@code RG{Gx...}} : start with Gx is a sequence */
+        SEQUENCE("SequenceTokens"),
         /** Any other {@code RG{...}}: no collection is known for it, so it cannot be resolved. */
         RG_OTHER(null);
 
@@ -288,10 +290,17 @@ public class TokenSecretsManagerResolver {
                     // the documents are found by the MD5 of the token value
                     eq("ValueHash", HashUtils.md5(token.substring(RPSDOC_PREFIX.length(), token.length() - RPSDOC_SUFFIX.length()))),
                     eq("ConfigurationId", configurationId), eq("PropertyId", propertyId));
-            case SEQUENCE -> and(eq("TokenValue", token.substring(SEQUENCE_PREFIX.length(), token.length() - SEQUENCE_SUFFIX.length())),
+            case NUMERIC -> and(eq("TokenValue", token.substring(NUMERIC_PREFIX.length(), token.length() - NUMERIC_SUFFIX.length())),
                     eq("ConfigurationId", configurationId), eq("PropertyId", propertyId));
             case DATE -> and(eq("TokenValue", String.format("%sT00:00:00.0000000Z", token)),
                     eq("ConfigurationId", configurationId), eq("PropertyId", propertyId));
+            case SEQUENCE -> {
+                // unwrap RG and remove property inserter.
+                String searchToken = unwrapRg(token).substring(2);
+                yield and(eq("TokenValue", searchToken),
+                          eq("ConfigurationId", configurationId),
+                          eq("PropertyId", propertyId));
+            }
             case RG_OTHER -> throw unsupported(token);
         };
 
@@ -356,9 +365,9 @@ public class TokenSecretsManagerResolver {
                 && value.startsWith(RPSDOC_PREFIX) && value.endsWith(RPSDOC_SUFFIX)) {
             return Optional.of(TokenKind.RPSDOC);
         }
-        if (value.length() > SEQUENCE_PREFIX.length() + SEQUENCE_SUFFIX.length()
-                && value.startsWith(SEQUENCE_PREFIX) && value.endsWith(SEQUENCE_SUFFIX)) {
-            return Optional.of(TokenKind.SEQUENCE);
+        if (value.length() > NUMERIC_PREFIX.length() + NUMERIC_SUFFIX.length()
+                && value.startsWith(NUMERIC_PREFIX) && value.endsWith(NUMERIC_SUFFIX)) {
+            return Optional.of(TokenKind.NUMERIC);
         }
         if (EMAIL_TOKEN.matcher(value).matches()) {
             return Optional.of(TokenKind.EMAIL_UID);
@@ -367,7 +376,14 @@ public class TokenSecretsManagerResolver {
             return Optional.of(TokenKind.DATE);
         }
         if (RG_TOKEN.matcher(value).matches()) {
-            return Optional.of(unwrapRg(value).contains("-") ? TokenKind.SHIFTED_OPE : TokenKind.RG_OTHER);
+            String unwrapped = unwrapRg(value);
+            if (unwrapped.contains("-")) {
+                return Optional.of(TokenKind.SHIFTED_OPE);
+            } else if (unwrapped.startsWith("Gx")) {
+                return Optional.of(TokenKind.SEQUENCE);
+            } else {
+                return Optional.of(TokenKind.RG_OTHER);
+            }
         }
         return Optional.empty();
     }

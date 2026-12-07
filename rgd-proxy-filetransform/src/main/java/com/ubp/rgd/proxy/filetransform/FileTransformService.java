@@ -9,6 +9,7 @@ import io.quarkus.runtime.Startup;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
@@ -42,8 +43,14 @@ public class FileTransformService {
     @Inject
     DefaultSecretsManagerProvider secretsManagers;
 
+    @Inject
+    Instance<FileFormatTransformer> formatTransformers;
+
     @ConfigProperty(name = "proxy.file-transform.config-file", defaultValue = "./config/file_transform_config.json")
     String fileTransformConfigFile;
+
+    @ConfigProperty(name = "proxy.file-transform.talend-config-file")
+    Optional<String> talendConfigFile;
 
     @ConfigProperty(name = "proxy.file-transform.enabled", defaultValue = "false")
     boolean fileTransformEnabled;
@@ -62,15 +69,39 @@ public class FileTransformService {
         try {
             LOG.info("Loading file transform configuration from {}", fileTransformConfigFile);
             ObjectMapper objectMapper = new ObjectMapper();
+            List<FileTransformConfig> configs = new ArrayList<>();
             File configFile = new File(fileTransformConfigFile);
-            
-            if (!configFile.exists()) {
+            if (configFile.isFile()) {
+                List<FileTransformConfig> jsonConfigs = objectMapper.readValue(configFile, new TypeReference<>() { });
+                if (jsonConfigs != null) {
+                    configs.addAll(jsonConfigs);
+                }
+            } else {
                 LOG.warn("File transform config file not found: {}", fileTransformConfigFile);
-                return;
             }
 
-            fileTransformConfigs = objectMapper.readValue(configFile, new TypeReference<>() {});
-            
+            String talendPath = talendConfigFile == null ? null
+                    : talendConfigFile.filter(path -> !path.isBlank()).orElse(null);
+            if (talendPath != null) {
+                LOG.info("Loading Talend file transform configuration from {}", talendPath);
+                File talendFile = new File(talendPath);
+                if (!talendFile.isFile()) {
+                    throw new IOException("Talend transform config file not found: " + talendPath);
+                }
+                List<FileTransformConfig> talendConfigs = objectMapper.readValue(talendFile, new TypeReference<>() { });
+                if (talendConfigs != null) {
+                    configs.addAll(talendConfigs);
+                }
+            }
+
+            Set<String> names = new HashSet<>();
+            for (FileTransformConfig config : configs) {
+                if (!names.add(config.getName())) {
+                    throw new IllegalStateException("Duplicate file transform configuration name: " + config.getName()
+                            + ". Keep each job in only one configuration file.");
+                }
+            }
+            fileTransformConfigs = List.copyOf(configs);
             if (fileTransformConfigs == null || fileTransformConfigs.isEmpty()) {
                 LOG.warn("No file transform configurations loaded");
                 return;
@@ -80,6 +111,9 @@ public class FileTransformService {
             
             // Validate and create directories
             for (FileTransformConfig config : fileTransformConfigs) {
+                if (!"JSON".equalsIgnoreCase(config.getFormat())) {
+                    formatTransformer(config).validate(config);
+                }
                 validateAndCreateDirectories(config);
             }
 
@@ -92,6 +126,14 @@ public class FileTransformService {
     }
 
     private void validateAndCreateDirectories(FileTransformConfig config) {
+        Path source = Path.of(config.getSourceDirectory()).toAbsolutePath().normalize();
+        for (String directory : Arrays.asList(config.getWorkInProgressDirectory(), config.getSuccessDirectory())) {
+            if (directory != null && !directory.isBlank()
+                    && Path.of(directory).toAbsolutePath().normalize().startsWith(source)) {
+                throw new IllegalArgumentException(
+                        "Work-in-progress and success directories must be outside the source directory");
+            }
+        }
         createDirectoryIfNotExists(config.getSourceDirectory(), "source");
         createDirectoryIfNotExists(config.getTargetDirectory(), "target");
         createDirectoryIfNotExists(config.getErrorDirectory(), "error");
@@ -221,8 +263,12 @@ public class FileTransformService {
         FileTransformResult result =
                 new FileTransformResult(config.getName(), succeeded[0], failed[0], List.copyOf(errors));
 
-        LOG.info("Configuration '{}' finished with status {}: {} succeeded, {} failed",
+        if (result.isEmpty()) {
+            LOG.debug("Configuration '{}' finished with status empty: 0 succeeded, 0 failed", config.getName());
+        } else {
+            LOG.info("Configuration '{}' finished with status {}: {} succeeded, {} failed",
                 config.getName(), result.status(), result.filesSucceeded(), result.filesFailed());
+        }
 
         return result;
     }
@@ -237,11 +283,20 @@ public class FileTransformService {
      */
     private String processFile(Path file, FileTransformConfig config) {
         Path wipFile = null;
+        Path stagingDirectory = null;
+        Path pendingOutput = null;
+        boolean claimed = false;
         
         try {
             // Rename file to indicate work in progress
             wipFile = file.resolveSibling(file.getFileName() + config.getWorkInProgressSuffix());
+            if (config.getWorkInProgressDirectory() != null && !config.getWorkInProgressDirectory().isBlank()) {
+                Path stagingRoot = Files.createDirectories(Path.of(config.getWorkInProgressDirectory()));
+                stagingDirectory = Files.createTempDirectory(stagingRoot, "file-");
+                wipFile = stagingDirectory.resolve(wipFile.getFileName());
+            }
             Files.move(file, wipFile, StandardCopyOption.ATOMIC_MOVE);
+            claimed = true;
             
             LOG.info("Processing file: {}", file.getFileName());
 
@@ -252,14 +307,22 @@ public class FileTransformService {
             String transformedContent = transformContent(content, config);
 
             // Calculate target path
-            Path targetPath = calculateTargetPath(file, wipFile, config, config.getTargetDirectory());
+            Path targetPath = calculateTargetPath(file, config, config.getTargetDirectory());
 
             // Write to target directory
             Files.createDirectories(targetPath.getParent());
-            Files.writeString(targetPath, transformedContent);
+            pendingOutput = Files.createTempFile(targetPath.getParent(), ".file-transform-", ".tmp");
+            Files.writeString(pendingOutput, transformedContent);
+            Files.move(pendingOutput, targetPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            pendingOutput = null;
 
-            // Delete the work-in-progress file
-            Files.delete(wipFile);
+            if (config.getSuccessDirectory() == null || config.getSuccessDirectory().isBlank()) {
+                Files.delete(wipFile);
+            } else {
+                Path archive = calculateTargetPath(file, config, config.getSuccessDirectory());
+                Files.createDirectories(archive.getParent());
+                Files.move(wipFile, archive);
+            }
 
             LOG.info("Successfully processed file: {} -> {}", file.getFileName(), targetPath);
             return null;
@@ -270,9 +333,9 @@ public class FileTransformService {
             String failure = String.format("%s: %s", file.getFileName(), e.getMessage());
 
             // Move file to error directory
-            if (wipFile != null && Files.exists(wipFile)) {
+            if (claimed && Files.exists(wipFile)) {
                 try {
-                    Path errorPath = calculateTargetPath(file, wipFile, config, config.getErrorDirectory());
+                    Path errorPath = calculateTargetPath(file, config, config.getErrorDirectory());
                     Files.createDirectories(errorPath.getParent());
                     Files.move(wipFile, errorPath, StandardCopyOption.REPLACE_EXISTING);
                     LOG.info("Moved failed file to error directory: {}", errorPath);
@@ -284,18 +347,26 @@ public class FileTransformService {
             }
 
             return failure;
+        } finally {
+            deleteTemporaryPath(pendingOutput);
+            deleteTemporaryPath(stagingDirectory);
         }
     }
 
-    private Path calculateTargetPath(Path originalFile, Path wipFile, FileTransformConfig config, String targetBaseDir) {
+    private static void deleteTemporaryPath(Path path) {
+        if (path != null) {
+            try {
+                Files.deleteIfExists(path);
+            } catch (IOException e) {
+                LOG.warn("Temporary path retained: {}", path);
+            }
+        }
+    }
+
+    private Path calculateTargetPath(Path originalFile, FileTransformConfig config, String targetBaseDir) {
         Path sourceDir = Paths.get(config.getSourceDirectory());
         Path targetDir = Paths.get(targetBaseDir);
-        
-        // Remove the work-in-progress suffix to get the original filename
-        String fileName = wipFile.getFileName().toString();
-        if (fileName.endsWith(config.getWorkInProgressSuffix())) {
-            fileName = fileName.substring(0, fileName.length() - config.getWorkInProgressSuffix().length());
-        }
+        String fileName = originalFile.getFileName().toString();
 
         if (config.isPreserveDirectoryStructure()) {
             // Calculate relative path from source directory
@@ -306,19 +377,10 @@ public class FileTransformService {
         }
     }
 
-    /**
-     * Transform the content of a file with the configured tokenizer.
-     * <p>
-     * The transformation itself is delegated to the injected {@link EndPointTransformer}, so a file
-     * is protected exactly the same way as an HTTP payload, with the implementation selected by
-     * {@code proxy.transform.impl}.
-     *
-     * @param jsonContent the content of the file
-     * @param config      the file transformation configuration
-     * @return the transformed content
-     * @throws Exception when the transformation fails
-     */
     private String transformContent(String jsonContent, FileTransformConfig config) throws Exception {
+        if (!"JSON".equalsIgnoreCase(config.getFormat())) {
+            return formatTransformer(config).transform(jsonContent, config);
+        }
         return transformer.transformJson(
                 jsonContent,
                 config.sortAttributeTransformsConfig(),
@@ -326,6 +388,13 @@ public class FileTransformService {
                 config.getProcessingContextEvidences(),
                 secretsManagerFor(config)
         );
+    }
+
+    private FileFormatTransformer formatTransformer(FileTransformConfig config) {
+        return formatTransformers.stream()
+                .filter(handler -> handler.format().equalsIgnoreCase(config.getFormat()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unsupported file format: " + config.getFormat()));
     }
 
     /**

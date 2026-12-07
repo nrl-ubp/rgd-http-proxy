@@ -57,7 +57,7 @@ public final class FailureClassifier {
     }
 
     /** @return the deepest cause, which usually says best what went wrong */
-    static Throwable rootCause(Throwable failure) {
+    public static Throwable rootCause(Throwable failure) {
         Throwable root = failure;
         int depth = 0;
         while (root.getCause() != null && root.getCause() != root && depth++ < MAX_DEPTH) {

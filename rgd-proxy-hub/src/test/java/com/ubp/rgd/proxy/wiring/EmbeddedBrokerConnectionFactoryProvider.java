@@ -1,6 +1,6 @@
 package com.ubp.rgd.proxy.wiring;
 
-import com.ubp.rgd.proxy.queue.MqConnectionFactoryProvider;
+import com.ubp.rgd.proxy.queue.transport.MqConnectionFactoryProvider;
 import com.ubp.rgd.proxy.queue.config.QueueCredentials;
 import com.ubp.rgd.proxy.queue.config.QueueManagerKey;
 import jakarta.annotation.PreDestroy;
@@ -36,6 +36,11 @@ public class EmbeddedBrokerConnectionFactoryProvider implements MqConnectionFact
             }
         }
         return new ActiveMQConnectionFactory(URL);
+    }
+
+    @Override
+    public String nativeOutputQueue(String queue) {
+        return queue;
     }
 
     @PreDestroy

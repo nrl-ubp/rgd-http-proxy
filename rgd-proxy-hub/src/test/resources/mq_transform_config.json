@@ -1,6 +1,7 @@
 [
   {
     "name": "protect_persons",
+    "consumer-enabled": true,
     "input":  { "host": "localhost", "port": 1414, "queue-manager": "QM1", "channel": "TEST.SVRCONN", "queue": "RGD.PERSONS.IN" },
     "output": { "host": "localhost", "port": 1414, "queue-manager": "QM1", "channel": "TEST.SVRCONN", "queue": "RGD.PERSONS.OUT" },
     "error":  { "host": "localhost", "port": 1414, "queue-manager": "QM1", "channel": "TEST.SVRCONN", "queue": "RGD.PERSONS.ERR" },

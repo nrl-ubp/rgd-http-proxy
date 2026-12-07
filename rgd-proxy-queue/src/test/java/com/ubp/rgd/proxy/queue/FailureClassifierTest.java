@@ -1,6 +1,8 @@
 package com.ubp.rgd.proxy.queue;
 
+import com.ubp.rgd.proxy.queue.payload.InvalidMessageException;
 import com.jayway.jsonpath.InvalidJsonException;
+import com.ubp.rgd.proxy.queue.transport.UncheckedJmsException;
 import com.ubp.rgd.proxy.transform.TransformException;
 import jakarta.jms.JMSException;
 import jakarta.ws.rs.WebApplicationException;

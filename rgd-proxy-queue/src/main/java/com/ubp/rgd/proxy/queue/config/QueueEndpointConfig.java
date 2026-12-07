@@ -25,10 +25,7 @@ public class QueueEndpointConfig {
     @JsonProperty("channel")
     private String channel;
 
-    /**
-     * The queue name, or an IBM MQ queue URI such as {@code queue:///RGD.OUT?targetClient=1} to send
-     * messages without JMS headers to a non-JMS application.
-     */
+    /** The IBM MQ queue name, or a queue URI with additional provider options. */
     @JsonProperty("queue")
     private String queue;
 

@@ -1,0 +1,25 @@
+[
+  {
+    "name": "Talend IMP protection",
+    "format": "TALEND_IMP",
+    "talend-map-file": "./config/talendmap.example.properties",
+    "source-directory": "./data/talend/in",
+    "target-directory": "./data/talend/out",
+    "error-directory": "./data/talend/error",
+    "work-in-progress-directory": "./data/talend/work",
+    "success-directory": "./data/talend/archive",
+    "file-pattern": ".*\\.imp$",
+    "preserve-directory-structure": true,
+    "scan-interval-seconds": 0,
+    "right-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Right": "Transform"
+    },
+    "processing-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Action": "Protect"
+    }
+  }
+]

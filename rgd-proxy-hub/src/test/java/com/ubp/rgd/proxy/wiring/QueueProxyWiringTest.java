@@ -1,7 +1,7 @@
 package com.ubp.rgd.proxy.wiring;
 
-import com.ubp.rgd.proxy.queue.QueueProxyService;
-import com.ubp.rgd.proxy.queue.QueueRoutesHealthCheck;
+import com.ubp.rgd.proxy.queue.route.QueueProxyService;
+import com.ubp.rgd.proxy.queue.route.QueueRoutesHealthCheck;
 import io.quarkus.arc.Arc;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;

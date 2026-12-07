@@ -56,6 +56,7 @@ class QueueConfigLoaderTest {
 
         QueueRouteConfig route = configuration.routes().get(0);
         assertEquals("protect_clients", route.getName());
+        assertTrue(route.isConsumerEnabled(), "routes remain enabled when the new flag is omitted");
         assertEquals(2, route.getConcurrency());
         assertEquals("QMGVA01", route.getInput().getQueueManager());
         assertEquals(1414, route.getOutput().getPort(), "the port defaults to 1414");
@@ -64,6 +65,46 @@ class QueueConfigLoaderTest {
         assertEquals(new QueueCredentials("rgdapp", "secret"), configuration.credentials("gva"));
         assertNull(configuration.credentials(route.getOutput().getCredentials()));
     }
+
+                @Test
+                @DisplayName("A legacy path mapping is loaded as an XML XPath mapping")
+                void xmlPathMappingIsLoaded() throws Exception {
+                                Path file = dir.resolve("xml-routes.json");
+                                Files.writeString(file, """
+                                                                [{
+                                                                        "name":"xml",
+                                                                        "input":{"host":"h","queue-manager":"QM","channel":"C","queue":"IN"},
+                                                                        "output":{"host":"h","queue-manager":"QM","channel":"C","queue":"OUT"},
+                                                                        "processing-context":{"Action":"Protect"},
+                                                                        "entity-transform-configs":[
+                                                                                {"path":"/ubp_edm/body/person/name","rps-class-name":"Person",
+                                                                                 "rps-property-name":"ShortString","required":false}
+                                                                        ]
+                                                                }]
+                                                                """);
+
+                                QueueRouteConfig route = QueueConfigLoader.load(file.toString(), PROPERTIES).routes().get(0);
+
+                                assertEquals("/ubp_edm/body/person/name", route.getEntityTransformConfigs().get(0).getXmlPath());
+                                assertTrue(!route.getEntityTransformConfigs().get(0).isRequired());
+                                assertTrue(route.getEntityTransformConfigs().get(0).getJsonPath() == null);
+                }
+
+        @Test
+        @DisplayName("A disabled route needs no connection details or credentials")
+        void disabledRouteDoesNotRequireConnectionDetails() throws Exception {
+                Path file = dir.resolve("disabled-routes.json");
+                Files.writeString(file, """
+                                [{"name":"disabled","consumer-enabled":false}]
+                                """);
+
+                QueueConfiguration configuration = QueueConfigLoader.load(file.toString(), name -> Optional.empty());
+
+                assertEquals(1, configuration.routes().size());
+                assertEquals("disabled", configuration.routes().get(0).getName());
+                assertTrue(!configuration.routes().get(0).isConsumerEnabled());
+                assertTrue(configuration.credentials().isEmpty());
+        }
 
     @Test
     @DisplayName("Every defect is reported, and stops the application")

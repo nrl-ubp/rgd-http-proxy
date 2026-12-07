@@ -494,7 +494,7 @@ class TokenSecretsManagerResolverTest {
         @DisplayName("Each token format is recognized, plain values are not tokens")
         void tokenKinds() {
             assertEquals(Optional.of(TokenKind.RPSDOC), TokenSecretsManagerResolver.kindOf("RPSDOC+x+RPSDOC"));
-            assertEquals(Optional.of(TokenKind.SEQUENCE), TokenSecretsManagerResolver.kindOf("-8881.8888"));
+            assertEquals(Optional.of(TokenKind.NUMERIC), TokenSecretsManagerResolver.kindOf("-8881.8888"));
             assertEquals(Optional.of(TokenKind.EMAIL_UID), TokenSecretsManagerResolver.kindOf("RG{a-b}@example.com"));
             assertEquals(Optional.of(TokenKind.DATE), TokenSecretsManagerResolver.kindOf("2024-01-31"));
             assertEquals(Optional.of(TokenKind.SHIFTED_OPE), TokenSecretsManagerResolver.kindOf("RG{BxCDEF-AB}"));

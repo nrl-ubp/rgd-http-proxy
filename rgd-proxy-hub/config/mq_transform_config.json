@@ -1,108 +1,219 @@
 [
   {
-    "name": "protect_clients",
+    "name": "E01 SECLI Hub Secret tokenization",
+    "consumer-enabled": true,
     "concurrency": 1,
     "input": {
-      "host": "mq-gva.corp.ubp.ch",
+      "host": "lxvgvzsecev005s",
       "port": 1414,
-      "queue-manager": "QMGVA01",
-      "channel": "RGD.SVRCONN",
-      "queue": "RGD.CLIENTS.CLEAR",
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "SEC.RGD.IN.GE.QL",
       "credentials": "gva",
-      "cipher-suite": "TLS_AES_256_GCM_SHA384"
+      "cipher-suite": ""
     },
     "output": {
-      "host": "mq-lux.corp.ubp.ch",
+      "host": "lxvgvzsecev005s",
       "port": 1414,
-      "queue-manager": "QMLUX01",
-      "channel": "RGD.SVRCONN",
-      "queue": "RGD.CLIENTS.PROTECTED",
-      "credentials": "lux",
-      "cipher-suite": "TLS_AES_256_GCM_SHA384"
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "RGD.BUS.OUT.QR",
+      "credentials": "gva",
+      "cipher-suite": ""
     },
     "error": {
-      "host": "mq-gva.corp.ubp.ch",
+      "host": "lxvgvzsecev005s",
       "port": 1414,
-      "queue-manager": "QMGVA01",
-      "channel": "RGD.SVRCONN",
-      "queue": "RGD.CLIENTS.ERROR",
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "SEC.RGD.IN.GE.ERR.QL",
       "credentials": "gva",
-      "cipher-suite": "TLS_AES_256_GCM_SHA384"
+      "cipher-suite": ""
     },
     "right-context": {
       "Target": "WDX1",
-      "Module": "QueueProxy",
+      "Module": "WDX1Proxy",
       "Right": "Transform"
     },
     "processing-context": {
       "Target": "WDX1",
-      "Module": "QueueProxy",
+      "Module": "WDX1Proxy",
       "Action": "Protect"
     },
     "entity-transform-configs": [
       {
-        "json-path": "$.client.lastName",
+        "path": "//*[local-name()='name_short_client_token']",
         "rps-class-name": "Person",
-        "rps-property-name": "ShortString"
+        "rps-property-name": "AccountName"
       },
       {
-        "json-path": "$.client.firstName",
+        "path": "//*[local-name()='name_line1_client_token']",
         "rps-class-name": "Person",
-        "rps-property-name": "ShortString"
+        "rps-property-name": "AccountName"
       },
       {
-        "json-path": "$.client.birthDate",
+        "path": "//*[local-name()='name_line2_client_token']",
         "rps-class-name": "Person",
-        "rps-property-name": "BirthDate"
+        "rps-property-name": "AccountName"
       }
     ]
   },
   {
-    "name": "unprotect_clients",
-    "concurrency": 2,
+    "name": "E01 SECLI LU Hub Secret tokenization",
+    "consumer-enabled": true,
+    "concurrency": 1,
     "input": {
-      "host": "mq-lux.corp.ubp.ch",
+      "host": "lxvgvzsecev005s",
       "port": 1414,
-      "queue-manager": "QMLUX01",
-      "channel": "RGD.SVRCONN",
-      "queue": "RGD.CLIENTS.TO.UNPROTECT",
-      "credentials": "lux",
-      "cipher-suite": "TLS_AES_256_GCM_SHA384"
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "SEC.RGD.IN.LU.QL",
+      "credentials": "gva",
+      "cipher-suite": ""
     },
     "output": {
-      "host": "mq-lux.corp.ubp.ch",
+      "host": "lxvgvzsecev005s",
       "port": 1414,
-      "queue-manager": "QMLUX01",
-      "channel": "RGD.SVRCONN",
-      "queue": "queue:///RGD.CLIENTS.UNPROTECTED?targetClient=1",
-      "credentials": "lux",
-      "cipher-suite": "TLS_AES_256_GCM_SHA384"
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "RGD.BUS.OUT.QR",
+      "credentials": "gva",
+      "cipher-suite": ""
+    },
+    "error": {
+      "host": "lxvgvzsecev005s",
+      "port": 1414,
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "SEC.RGD.IN.LU.ERR.QL",
+      "credentials": "gva",
+      "cipher-suite": ""
     },
     "right-context": {
       "Target": "WDX1",
-      "Module": "QueueProxy",
+      "Module": "WDX1Proxy",
       "Right": "Transform"
     },
     "processing-context": {
       "Target": "WDX1",
-      "Module": "QueueProxy",
-      "Action": "Unprotect"
+      "Module": "WDX1Proxy",
+      "Action": "Protect"
     },
     "entity-transform-configs": [
       {
-        "json-path": "$.client.lastName",
+        "path": "//*[local-name()='name_short_client_token']",
         "rps-class-name": "Person",
-        "rps-property-name": "ShortString"
+        "rps-property-name": "AccountName"
       },
       {
-        "json-path": "$.client.firstName",
+        "path": "//*[local-name()='name_line1_client_token']",
         "rps-class-name": "Person",
-        "rps-property-name": "ShortString"
+        "rps-property-name": "AccountName"
       },
       {
-        "json-path": "$.client.birthDate",
+        "path": "//*[local-name()='name_line2_client_token']",
         "rps-class-name": "Person",
-        "rps-property-name": "BirthDate"
+        "rps-property-name": "AccountName"
+      }
+    ]
+  },
+  {
+    "name": "E01 SECLI ZH Hub Secret tokenization",
+    "consumer-enabled": true,
+    "concurrency": 1,
+    "input": {
+      "host": "lxvgvzsecev005s",
+      "port": 1414,
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "SEC.RGD.IN.ZH.QL",
+      "credentials": "gva",
+      "cipher-suite": ""
+    },
+    "output": {
+      "host": "lxvgvzsecev005s",
+      "port": 1414,
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "RGD.BUS.OUT.QR",
+      "credentials": "gva",
+      "cipher-suite": ""
+    },
+    "error": {
+      "host": "lxvgvzsecev005s",
+      "port": 1414,
+      "queue-manager": "QM_SECLI",
+      "channel": "RGD.QM_SECLI.NOTLS",
+      "queue": "SEC.RGD.IN.ZH.ERR.QL",
+      "credentials": "gva",
+      "cipher-suite": ""
+    },
+    "right-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Right": "Transform"
+    },
+    "processing-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Action": "Protect"
+    },
+    "entity-transform-configs": [
+      {
+        "path": "//*[local-name()='name_short_client_token']",
+        "rps-class-name": "Person",
+        "rps-property-name": "AccountName"
+      },
+      {
+        "path": "//*[local-name()='name_line1_client_token']",
+        "rps-class-name": "Person",
+        "rps-property-name": "AccountName"
+      },
+      {
+        "path": "//*[local-name()='name_line2_client_token']",
+        "rps-class-name": "Person",
+        "rps-property-name": "AccountName"
+      }
+    ]
+  },
+  {
+    "name": "Token server BUS Pms tokenization",
+    "consumer-enabled": false,
+    "concurrency": 2,
+    "input": {
+      "host": "mqclce01",
+      "port": 1414,
+      "queue-manager": "QM_CLCE01",
+      "channel": "RGD.TO.QM_CLCE01",
+      "queue": "BUS.HUB.RGD.QUEUE",
+      "credentials": "gva",
+      "cipher-suite": ""
+    },
+    "output": {
+      "host": "mqclce01",
+      "port": 1414,
+      "queue-manager": "QM_CLCE01",
+      "channel": "RGD.TO.QM_CLCE01",
+      "queue": "BUS.RGD.HUB.QUEUE",
+      "credentials": "gva",
+      "cipher-suite": ""
+    },
+    "right-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Right": "Transform"
+    },
+    "processing-context": {
+      "Target": "WDX1",
+      "Module": "WDX1Proxy",
+      "Action": "Protect"
+    },
+    "entity-transform-configs": [
+      {
+        "path": "/ubp_edm/body_tpa/tpa_pms_LIST/tpa_pms/originator_name",
+        "rps-class-name": "Person",
+        "rps-property-name": "AccountName",
+        "required": false
       }
     ]
   }

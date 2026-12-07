@@ -64,6 +64,12 @@ stages:
 
     steps:
       - task: Bash@3
+        displayName: Setting up application.properties file from sample
+        inputs:
+          targetType: inline
+          script: |
+            cp ./rgd-proxy-hub/config/sample.application.properties ./rgd-proxy-hub/config/application.properties
+      - task: Bash@3
         displayName: Compile project
         inputs:
           targetType: inline
@@ -71,12 +77,6 @@ stages:
             # install, not compile: the application module resolves the SPI and the feature
             # modules as artifacts
             mvn install -DskipTests
-      - task: Bash@3
-        displayName: Setting up application.properties file from sample
-        inputs:
-          targetType: inline
-          script: |
-            cp ./rgd-proxy-hub/config/sample.application.properties ./rgd-proxy-hub/config/application.properties
       - task: Bash@3
         displayName: Generate temporary server SSL keystore and certs
         inputs:
@@ -137,7 +137,7 @@ stages:
               "files": [
                 {
                   "target": "ubp-applications-ev0/ubp.rosegarden/rgd-http-proxy/",
-                  "pattern": "$(Build.StagingDirectory)/rgd-http-proxy/rgd-http-proxy-*-runner.jar"
+                  "pattern": "$(Build.StagingDirectory)/rgd-http-proxy/rgd-proxy-hub-*-runner.jar"
                 }
               ]
             }

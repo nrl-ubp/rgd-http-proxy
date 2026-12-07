@@ -91,12 +91,24 @@ public class RPSEndPointTransformer extends AbstractEndPointTransformer {
     @Override
     public void transformData(MappedValue[] values, RightContext rightContext, ProcessingContext processingContext,
                               UUID secretsManager) throws Exception {
+        List<MappedValue> valuesToTransform = new ArrayList<>(values.length);
+        for (MappedValue value : values) {
+            if (value != null && value.getOriginal() != null && value.getOriginal().isBlank()) {
+                value.setTransformed(value.getOriginal());
+            } else {
+                valuesToTransform.add(value);
+            }
+        }
+        if (valuesToTransform.isEmpty()) {
+            return;
+        }
+        MappedValue[] nonBlankValues = toArray(valuesToTransform);
         if (secretsManager != null || !ACTION_UNPROTECT.equalsIgnoreCase(actionOf(processingContext))) {
-            callEngine(values, rightContext, processingContext, secretsManager);
+            callEngine(nonBlankValues, rightContext, processingContext, secretsManager);
             return;
         }
 
-        Map<UUID, List<MappedValue>> groups = groupBySecretsManager(values);
+        Map<UUID, List<MappedValue>> groups = groupBySecretsManager(nonBlankValues);
         for (Map.Entry<UUID, List<MappedValue>> group : groups.entrySet()) {
             LOG.debug("Unprotecting {} value(s) with the secrets manager {}", group.getValue().size(), group.getKey());
             callEngine(toArray(group.getValue()), rightContext, processingContext, group.getKey());

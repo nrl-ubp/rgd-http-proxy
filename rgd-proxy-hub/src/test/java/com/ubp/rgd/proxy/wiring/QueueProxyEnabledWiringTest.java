@@ -2,7 +2,7 @@ package com.ubp.rgd.proxy.wiring;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ubp.rgd.proxy.queue.QueueRoutesHealthCheck;
+import com.ubp.rgd.proxy.queue.route.QueueRoutesHealthCheck;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import io.restassured.RestAssured;

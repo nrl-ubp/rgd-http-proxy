@@ -8,12 +8,12 @@
     <parent>
         <groupId>com.ubp.rgd.proxy</groupId>
         <artifactId>rgd-http-proxy-parent</artifactId>
-        <version>2.0.0</version>
+        <version>2.0.1</version>
     </parent>
 
     <artifactId>rgd-proxy-queue</artifactId>
     <name>RGD proxy - IBM MQ queue proxy</name>
-    <description>Listens on IBM MQ queues, transforms the JSON payload of each message with the selected transformer and sends it to a destination queue, as described by mq_transform_config.json.</description>
+    <description>Listens on IBM MQ queues, detects and transforms JSON or XML message bodies, and sends MQ-native outputs as described by mq_transform_config.json.</description>
 
     <dependencies>
         <dependency>
@@ -52,6 +52,11 @@
         <dependency>
             <groupId>com.ibm.mq</groupId>
             <artifactId>com.ibm.mq.jakarta.client</artifactId>
+        </dependency>
+        <!-- JAXB serializes the generic DOM after XPath transformations, with Quarkus runtime/native support. -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jaxb</artifactId>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>

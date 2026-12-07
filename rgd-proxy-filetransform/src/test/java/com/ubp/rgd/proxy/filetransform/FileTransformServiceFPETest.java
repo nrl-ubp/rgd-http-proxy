@@ -52,6 +52,23 @@ class FileTransformServiceFPETest {
         service.secretsManagers = () -> DEFAULT_SECRETS_MANAGER;
     }
 
+    @Test
+    void rejectsDuplicateJobsAcrossConfigurationFilesBeforeStartingSchedulers() throws Exception {
+        Path mainConfig = root.resolve("files.json");
+        Path talendConfig = root.resolve("talend.json");
+        String job = "[{\"name\":\"duplicate\",\"scan-interval-seconds\":1}]";
+        Files.writeString(mainConfig, job);
+        Files.writeString(talendConfig, job);
+        service.fileTransformEnabled = true;
+        service.fileTransformConfigFile = mainConfig.toString();
+        service.talendConfigFile = java.util.Optional.of(talendConfig.toString());
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, service::init);
+
+        assertTrue(failure.getMessage().contains("Duplicate file transform configuration name: duplicate"));
+        assertTrue(service.getConfigurationNames().isEmpty());
+    }
+
     /**
      * Build a configuration rooted in the temporary directory.
      *
