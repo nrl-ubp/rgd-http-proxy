@@ -1,5 +1,7 @@
 package com.ubp.rgd.proxy.services;
 
+import com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver;
+
 import java.util.UUID;
 
 /**
@@ -22,10 +24,6 @@ public final class TestSecretsManagers {
 
     /** @return a resolver loaded from the given mapping file */
     public static SecretsManagerResolver resolver(String mappingFile) {
-        SecretsManagerResolver resolver = new SecretsManagerResolver();
-        resolver.headerName = HEADER;
-        resolver.mappingFile = mappingFile;
-        resolver.load();
-        return resolver;
+        return SecretsManagerResolver.load(HEADER, mappingFile);
     }
 }

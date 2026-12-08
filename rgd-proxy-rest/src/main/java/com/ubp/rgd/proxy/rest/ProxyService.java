@@ -1,6 +1,10 @@
-package com.ubp.rgd.proxy.services;
+package com.ubp.rgd.proxy.rest;
 
-import com.ubp.rgd.proxy.filters.TransformBypass;
+import com.ubp.rgd.proxy.rest.filters.TransformBypass;
+import io.quarkus.runtime.Startup;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import org.jboss.resteasy.reactive.client.impl.ClientBuilderImpl;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -16,27 +20,33 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.net.ssl.*;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
-import java.security.SecureRandom;
-import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.GZIPInputStream;
 import java.util.Map;
 
+/**
+ * Forwards the requests of {@code /proxy/<context>/**} to the server of their context, see
+ * {@link HttpProxyRegistry}.
+ * <p>
+ * The outbound HTTPS client is configured by {@code proxy.ssl.*}: {@code trust-all} turns the certificate
+ * and hostname validation off; otherwise the servers are trusted through {@code truststore.path}, or the
+ * default JVM trust when that file does not exist. {@code keystore.path}, when the file exists, holds the
+ * client certificate sent to the servers. It is built at startup, and a store that cannot be loaded
+ * stops the application.
+ */
+@Startup
 @ApplicationScoped
 public class ProxyService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProxyService.class);
-
-    @ConfigProperty(name = "proxy.target.base-url")
-    String targetBaseUrl;
 
     @ConfigProperty(name = "proxy.ssl.trust-all", defaultValue = "true")
     boolean trustAllCertificates;
@@ -56,20 +66,8 @@ public class ProxyService {
     @ConfigProperty(name = "proxy.ssl.truststore.password", defaultValue = "changeit")
     String truststorePassword;
 
-    @ConfigProperty(name = "proxy.ssl.truststore.type", defaultValue = "JKS")
+    @ConfigProperty(name = "proxy.ssl.truststore.type", defaultValue = "PKCS12")
     String truststoreType;
-
-    @ConfigProperty(name = "proxy.kerberos.service-principal-name")
-    String kerbServicePrincipal;
-
-    @ConfigProperty(name = "proxy.kerberos.keytab-path")
-    String kerbKeytabPath;
-
-    @ConfigProperty(name = "proxy.kerberos.target-service-principal")
-    String targetServicePrincipal;
-
-    @ConfigProperty(name = "proxy.kerberos.delegation-enabled", defaultValue = "false")
-    boolean delegationEnabled;
 
     /** Header selecting the RPS secrets manager: meant for the proxy only, never forwarded. */
     @ConfigProperty(name = "proxy.transform.http-secrets-manager-header", defaultValue = "X-Proxy-Jurisdiction")
@@ -82,129 +80,125 @@ public class ProxyService {
     MeterRegistry metricsRegistry;
 
     /**
-     * Internal security context
+     * Computes the Authorization header sent to the proxied servers.
      */
     @Inject
-    com.ubp.rgd.proxy.security.SecurityContext proxySecurityContext;
+    DownstreamAuthorization downstreamAuthorization;
 
-    private final Client client;
+    private Client client;
 
     /**
-     * Per-endpoint (method + path) forward-duration aggregates, exposed through the
-     * {@code ubp_proxy_forward} gauges (stat = min|max|avg). Keyed by "METHOD path".
+     * Per-endpoint (proxied server + method + path) forward-duration aggregates, exposed through the
+     * {@code ubp_proxy_forward} gauges (stat = min|max|avg). Keyed by "proxy METHOD path".
      */
     private final ConcurrentHashMap<String, DurationStats> forwardDurationStats = new ConcurrentHashMap<>();
 
-    public ProxyService() {
-        this.client = createHttpsClient();
+    /** Builds the outbound client once the configuration is injected. */
+    @PostConstruct
+    void init() {
+        client = createHttpsClient();
     }
 
-    private Client createHttpsClient() {
-        try {
-            ClientBuilder clientBuilder = ClientBuilder.newBuilder();
-
-            // Configuration SSL/TLS
-            SSLContext sslContext = createSSLContext();
-
-            // Configuration du hostname verifier
-            if (trustAllCertificates) {
-                LOG.warn("WARNING: SSL Certificate validation is disabled.");
-                clientBuilder = clientBuilder.hostnameVerifier(createTrustAllHostnameVerifier());
-            }
-
-            return clientBuilder.build();
-
-        } catch (Exception e) {
-            LOG.error("Error while creating gHTTPS client: {}", e.getMessage(), e);
-            return ClientBuilder.newClient();
+    @PreDestroy
+    void close() {
+        if (client != null) {
+            client.close();
         }
     }
 
-    private SSLContext createSSLContext() throws Exception {
-        SSLContext sslContext = SSLContext.getInstance("TLS");
-
-        // Configuration du KeyManager (certificat client)
-        KeyManager[] keyManagers = null;
-        if (keystorePath != null) {
-            KeyStore keyStore = loadKeyStore(keystorePath, keystorePassword, keystoreType);
-            KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            kmf.init(keyStore, keystorePassword.toCharArray());
-            keyManagers = kmf.getKeyManagers();
-            LOG.info("Keystore chargÃƒÂ©: " + keystorePath);
+    /**
+     * @return the outbound client configured by {@code proxy.ssl.*}
+     * @throws IllegalStateException when a configured store cannot be loaded
+     */
+    Client createHttpsClient() {
+        // The Quarkus REST client supports neither SSLContext nor HostnameVerifier: it has its own TLS switches.
+        ClientBuilder jaxrsBuilder = ClientBuilder.newBuilder();
+        if (!(jaxrsBuilder instanceof ClientBuilderImpl builder)) {
+            throw new IllegalStateException("proxy.ssl.* need the Quarkus REST client, not "
+                    + jaxrsBuilder.getClass().getName());
         }
 
-        // Configuration du TrustManager (certificats de confiance)
-        TrustManager[] trustManagers = null;
         if (trustAllCertificates) {
-            trustManagers = new TrustManager[]{createTrustAllTrustManager()};
-        } else if (truststorePath != null) {
-            KeyStore trustStore = loadKeyStore(truststorePath, truststorePassword, truststoreType);
-            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            tmf.init(trustStore);
-            trustManagers = tmf.getTrustManagers();
-            LOG.info("Truststore chargÃƒÂ©: " + truststorePath);
+            LOG.warn("WARNING: SSL certificate and hostname validation of the proxied servers is disabled"
+                    + " (proxy.ssl.trust-all=true).");
+            builder.trustAll(true).verifyHost(false);
+        } else {
+            KeyStore trustStore = loadKeyStoreIfPresent(truststorePath, truststorePassword, truststoreType,
+                    "proxy.ssl.truststore.path");
+            if (trustStore != null) {
+                builder.trustStore(trustStore, truststorePassword.toCharArray());
+                LOG.info("Proxied servers trusted through {}", truststorePath);
+            } else {
+                LOG.info("No truststore {}: the proxied servers are trusted through the default JVM trust (cacerts)",
+                        truststorePath);
+            }
         }
 
-        sslContext.init(keyManagers, trustManagers, new SecureRandom());
-        return sslContext;
+        KeyStore keyStore = loadKeyStoreIfPresent(keystorePath, keystorePassword, keystoreType,
+                "proxy.ssl.keystore.path");
+        if (keyStore != null) {
+            builder.keyStore(keyStore, keystorePassword.toCharArray());
+            LOG.info("Client certificate for the proxied servers loaded from {}", keystorePath);
+        } else {
+            LOG.info("No keystore {}: no client certificate is sent to the proxied servers", keystorePath);
+        }
+
+        return builder.build();
     }
 
-    private KeyStore loadKeyStore(String path, String password, String type) throws Exception {
-        KeyStore keyStore = KeyStore.getInstance(type);
+    /**
+     * @return the store, or {@code null} when no file is configured or the file does not exist
+     * @throws IllegalStateException when the file exists but cannot be loaded
+     */
+    static KeyStore loadKeyStoreIfPresent(String path, String password, String type, String property) {
+        if (path == null || path.isBlank() || !new File(path).isFile()) {
+            return null;
+        }
         try (FileInputStream fis = new FileInputStream(path)) {
-            keyStore.load(fis, password.toCharArray());
+            KeyStore keyStore = KeyStore.getInstance(type);
+            keyStore.load(fis, password == null ? null : password.toCharArray());
+            return keyStore;
+        } catch (Exception e) {
+            throw new IllegalStateException(String.format("Cannot load %s %s (type %s): %s",
+                    property, path, type, e.getMessage()), e);
         }
-        return keyStore;
     }
 
-    private TrustManager createTrustAllTrustManager() {
-        return new X509TrustManager() {
-            @Override
-            public X509Certificate[] getAcceptedIssuers() {
-                return new X509Certificate[0];
-            }
-
-            @Override
-            public void checkClientTrusted(X509Certificate[] certs, String authType) {
-                // Accepter tous les certificats
-            }
-
-            @Override
-            public void checkServerTrusted(X509Certificate[] certs, String authType) {
-                // Accepter tous les certificats
-            }
-        };
-    }
-
-    private HostnameVerifier createTrustAllHostnameVerifier() {
-        return (hostname, session) -> true;
-    }
-
-    public Response forwardRequest(String method, String path, String body,
+    /**
+     * @param target  the proxied server
+     * @param method  the HTTP method
+     * @param path    the path of the request below {@code /proxy/<context>}
+     * @param body    the body of the request, {@code null} for none
+     * @param uriInfo the inbound request, for its query parameters
+     * @param headers the inbound request headers
+     * @return the response of the proxied server, or a 502 when it cannot be reached
+     */
+    public Response forwardRequest(HttpProxyTarget target, String method, String path, String body,
                                    UriInfo uriInfo, HttpHeaders headers) {
         try {
             // Build target URL
-            String targetUrl = buildTargetUrl(path, uriInfo);
-            LOG.info("Forwarding {} request to: {}", method, targetUrl);
+            String targetUrl = target.targetUrl(path);
+            LOG.info("Forwarding {} request to {}: {}", method, target.name(), targetUrl);
 
-            WebTarget target = client.target(targetUrl);
+            WebTarget webTarget = client.target(targetUrl);
 
             // Add request parameters
             for (Map.Entry<String, List<String>> param : uriInfo.getQueryParameters().entrySet()) {
                 for (String value : param.getValue()) {
-                    target = target.queryParam(param.getKey(), value);
+                    webTarget = webTarget.queryParam(param.getKey(), value);
                 }
             }
 
             // Prepare the request
-            var requestBuilder = target.request();
+            var requestBuilder = webTarget.request();
 
             // Copy headers (system headers filtered out)
             copyHeaders(headers, requestBuilder);
 
             // Resolve and set the downstream Authorization header explicitly (the inbound
             // Authorization header is excluded from copyHeaders so we fully control it here).
-            String downstreamAuth = resolveDownstreamAuthorization(headers.getHeaderString("Authorization"));
+            String downstreamAuth = downstreamAuthorization.resolve(headers.getHeaderString("Authorization"),
+                    target.servicePrincipal());
             if (downstreamAuth != null) {
                 requestBuilder.header("Authorization", downstreamAuth);
             }
@@ -216,8 +210,8 @@ public class ProxyService {
 
             long duration = System.currentTimeMillis() - startTime;
 
-            // Record per-endpoint (method + path) duration for the ubp_proxy_forward metrics.
-            recordForwardDuration(method, path, duration);
+            // Record per-endpoint (proxy + method + path) duration for the ubp_proxy_forward metrics.
+            recordForwardDuration(target.name(), method, path, duration);
 
             LOG.info("Forwarded request took {} ms with return code: {} - {}", duration, response.getStatusInfo().getStatusCode(), response.getStatusInfo().getReasonPhrase());
 
@@ -225,60 +219,11 @@ public class ProxyService {
             return buildProxyResponse(response);
 
         } catch (Exception e) {
-            LOG.error("Erreur lors du proxy de la requÃƒÂªte {} {}", method, path, e);
+            LOG.error("Erreur lors du proxy de la requÃƒÂªte {} {} {}", target.name(), method, path, e);
             return Response.status(Response.Status.BAD_GATEWAY)
                     .entity("Erreur du proxy: " + e.getMessage())
                     .build();
         }
-    }
-
-    /**
-     * Determine the {@code Authorization} header to send to the proxified (downstream) API.
-     * <ol>
-     *     <li>If a basic-auth user identity (Subject) was retained for this request, obtain a
-     *         client-to-service ticket <em>as that user</em> for the configured target SPN and send
-     *         it as {@code Negotiate}.</li>
-     *     <li>Otherwise, if Kerberos delegation is enabled and the inbound request carried a
-     *         {@code Negotiate} token, perform constrained delegation to the target SPN.</li>
-     *     <li>Otherwise, forward the inbound {@code Authorization} header unchanged.</li>
-     * </ol>
-     * @param inboundAuth the inbound Authorization header value (may be {@code null})
-     * @return the Authorization header value to send downstream, or {@code null} if none
-     */
-    private String resolveDownstreamAuthorization(String inboundAuth) {
-        // 1) Basic-auth identity available -> client-to-service ticket as this user.
-        javax.security.auth.Subject userSubject =
-                proxySecurityContext != null ? proxySecurityContext.getUserSubject() : null;
-        if (userSubject != null) {
-            String token = com.ubp.rgd.proxy.security.SecurityUtils
-                    .getClientToServiceToken(userSubject, targetServicePrincipal);
-            if (token != null) {
-                LOG.debug("Obtained client-to-service ticket for downstream call to SPN: {}", targetServicePrincipal);
-                return "Negotiate " + token;
-            }
-            LOG.warn("Could not obtain a client-to-service ticket for the basic-auth user; falling back.");
-        }
-
-        // 2) Incoming Kerberos + delegation enabled -> constrained delegation (existing behavior).
-        if (delegationEnabled && inboundAuth != null && inboundAuth.startsWith("Negotiate ")) {
-            String token = inboundAuth.substring("Negotiate ".length());
-            String delegatedTokenStr = com.ubp.rgd.proxy.security.SecurityUtils.getDelegationTicket(
-                    token, kerbServicePrincipal, kerbKeytabPath, targetServicePrincipal);
-            if (delegatedTokenStr != null) {
-                LOG.info("Kerberos delegation successful, adding delegated token to request.");
-                return "Negotiate " + delegatedTokenStr;
-            }
-            LOG.warn("Kerberos delegation failed to obtain a service ticket.");
-        }
-
-        // 3) Default: forward the inbound Authorization header unchanged (may be null).
-        LOG.warn("No user subject nor delegation has been found in original request. Keeping Authorization header unchanged.");
-        return inboundAuth;
-    }
-
-    private String buildTargetUrl(String path, UriInfo uriInfo) {
-        String format = path.startsWith("/") ? "%s%s" : "%s/%s";
-        return String.format(format, targetBaseUrl, path);
     }
 
     void copyHeaders(HttpHeaders headers,
@@ -286,7 +231,7 @@ public class ProxyService {
 
         // Headers a exclure du proxy
         // "authorization" is excluded here because the downstream Authorization header is set
-        // explicitly by resolveDownstreamAuthorization (basic-auth client-to-service ticket,
+        // explicitly by the DownstreamAuthorization (basic-auth client-to-service ticket,
         // Kerberos delegation, or pass-through).
         List<String> excludedHeaders = List.of(
                 "host", "content-length", "connection", "transfer-encoding",
@@ -325,7 +270,7 @@ public class ProxyService {
         try {
             // Read the downstream body as raw bytes and decompress it if it is gzip-encoded.
             // The proxy always emits an uncompressed body to the client (see copyResponseHeaders,
-            // which drops the stale Content-Encoding header), which also lets the PostFilter
+            // which drops the stale Content-Encoding header), which also lets the ProxyResponseFilter
             // AFTER-tokenization operate on readable text.
             byte[] rawBytes = originalResponse.readEntity(byte[].class);
             byte[] bodyBytes = gunzipIfNeeded(rawBytes);
@@ -413,23 +358,24 @@ public class ProxyService {
     }
 
     /**
-     * Record a forward-request duration for the given HTTP method and (query-string-free) path, and
-     * expose it through the {@code ubp_proxy_forward} gauges.
+     * Record a forward-request duration for the given proxied server, HTTP method and (query-string-free)
+     * path, and expose it through the {@code ubp_proxy_forward} gauges.
      * <p>
-     * On the first call for a (method, path) key, three gauges are registered under the same name
+     * On the first call for a (proxy, method, path) key, three gauges are registered under the same name
      * {@code ubp_proxy_forward}, differentiated by the {@code stat} tag ({@code min}, {@code max},
      * {@code avg}) and both bound to the same {@link DurationStats}; subsequent calls only update
      * the aggregate, which the gauges reflect automatically.
      *
+     * @param proxy the name of the proxied server
      * @param method the HTTP method (GET, POST, ...)
-     * @param path the proxified path without the query string
+     * @param path the proxified path below {@code /proxy/<context>}, without the query string
      * @param durationMs the forward duration in milliseconds
      */
-    void recordForwardDuration(String method, String path, long durationMs) {
-        String key = method + " " + path;
+    void recordForwardDuration(String proxy, String method, String path, long durationMs) {
+        String key = proxy + " " + method + " " + path;
         DurationStats stats = forwardDurationStats.computeIfAbsent(key, k -> {
             DurationStats created = new DurationStats();
-            Tags baseTags = Tags.of("method", method, "uri", path);
+            Tags baseTags = Tags.of("proxy", proxy, "method", method, "uri", path);
             metricsRegistry.gauge("ubp_proxy_forward", baseTags.and("stat", "min"), created, DurationStats::getMin);
             metricsRegistry.gauge("ubp_proxy_forward", baseTags.and("stat", "max"), created, DurationStats::getMax);
             metricsRegistry.gauge("ubp_proxy_forward", baseTags.and("stat", "avg"), created, DurationStats::getAvg);

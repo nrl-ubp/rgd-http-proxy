@@ -22,7 +22,7 @@ import java.util.Map;
  * Each entry of {@code mappings} maps one header value to the UUID of a secrets manager.
  * {@code default-mapping} names the entry used when a request does not carry the header.
  *
- * @see com.ubp.rgd.proxy.services.SecretsManagerResolver
+ * @see com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver
  */
 public class SecretsManagerMappingConfig {
 

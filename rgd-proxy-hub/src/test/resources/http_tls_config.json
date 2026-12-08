@@ -1,0 +1,21 @@
+{
+  "root-context": "/proxy",
+  "proxies": [
+    {
+      "name": "Trusted",
+      "root-path-context": "/trusted",
+      "target-scheme": "https",
+      "target-server": "localhost",
+      "target-server-port": 37204,
+      "target-api-transform-config-file": "./src/test/resources/http_no_transform_config.json"
+    },
+    {
+      "name": "Untrusted",
+      "root-path-context": "/untrusted",
+      "target-scheme": "https",
+      "target-server": "localhost",
+      "target-server-port": 37205,
+      "target-api-transform-config-file": "./src/test/resources/http_no_transform_config.json"
+    }
+  ]
+}

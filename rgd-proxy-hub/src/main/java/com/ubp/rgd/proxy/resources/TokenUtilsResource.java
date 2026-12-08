@@ -1,6 +1,6 @@
 package com.ubp.rgd.proxy.resources;
 
-import com.ubp.rgd.proxy.services.SecretsManagerResolver;
+import com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver;
 import com.ubp.rgd.proxy.services.wdx1.WDX1ConcatRequest;
 import com.ubp.rgd.proxy.services.wdx1.WDX1ConcatResponse;
 import com.ubp.rgd.proxy.services.wdx1.WDX1UtilsService;

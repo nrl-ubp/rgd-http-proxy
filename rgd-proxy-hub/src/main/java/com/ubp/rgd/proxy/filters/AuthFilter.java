@@ -1,53 +1,38 @@
 package com.ubp.rgd.proxy.filters;
 
-import com.ubp.rgd.proxy.exception.UnknownSecretsManagerException;
-import com.ubp.rgd.proxy.resources.ProxyResource;
 import com.ubp.rgd.proxy.security.BasicToken;
 import com.ubp.rgd.proxy.security.KerberosToken;
 import com.ubp.rgd.proxy.security.SecurityContext;
-import com.ubp.rgd.proxy.services.SecretsManagerResolver;
-import com.ubp.rgd.proxy.transform.config.EndPointTransformConfig;
-import com.ubp.rgd.proxy.transform.EndPointTransformer;
-import com.ubp.rgd.proxy.transform.TransformException;
+import jakarta.annotation.Priority;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
-import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.Provider;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.UUID;
 
 /**
- * PreFilter is authenticating users against the proxy service.
- * Only authenticated users can use the proxy service.
- * If no authentication and users not in the authorized list are receiving a 403 response status code.
- * Secondly, the pre filter will transform payload of the request agains RegData RPS platform depending on the method
- * and endpoint path (target url)
+ * Authenticates the users of every endpoint of the application: only authenticated users can use it.
+ * A request without authentication is answered 401 (negotiation), an invalid one 403 or 500.
+ * <p>
+ * It runs first ({@link Priorities#AUTHENTICATION}), before the filters transforming the payloads, such as
+ * the proxy filters of {@code rgd-proxy-rest}.
  */
 @Provider
-public class PreFilter implements ContainerRequestFilter {
+@Priority(Priorities.AUTHENTICATION)
+public class AuthFilter implements ContainerRequestFilter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(PreFilter.class);
+    private static final Logger LOG = LoggerFactory.getLogger(AuthFilter.class);
 
     @ConfigProperty(name = "proxy.prefilter.auth-enabled", defaultValue = "true")
     String preFilterAuthEnabled;
-
-    /**
-     * Whether a caller is allowed to skip the RPS transformation with the
-     * {@value TransformBypass#HEADER_NAME} header.
-     */
-    @ConfigProperty(name = "proxy.transform.allow-ignore-header", defaultValue = "true")
-    boolean allowIgnoreTransformHeader;
 
     @Inject
     SecurityContext securityContext;
@@ -64,24 +49,12 @@ public class PreFilter implements ContainerRequestFilter {
     @Inject
     BasicToken basicToken;
 
-    /**
-     * Endpoint transformer bean to transform payload depending of the request method and path
-     */
-    @Inject
-    EndPointTransformer endpointTransformer;
-
-    /**
-     * Selects the RPS secrets manager from the request header.
-     */
-    @Inject
-    SecretsManagerResolver secretsManagerResolver;
-
     @Override
     public void filter(ContainerRequestContext requestContext) throws IOException {
         // add a timestamp to request to ease debugging
         requestContext.setProperty("request.timestamp", LocalDateTime.now());
 
-        String requestPath = requestContext.getUriInfo().getPath().replaceAll("//", "/").toLowerCase();
+        String requestPath = requestContext.getUriInfo().getPath();
 
         // trace request
         LOG.info("PRE-FILTER: {} {} du client {}",
@@ -99,78 +72,6 @@ public class PreFilter implements ContainerRequestFilter {
         // add personalized header to ease debug
         requestContext.getHeaders().add("X-Proxy-Processed", "true");
         requestContext.getHeaders().add("X-Proxy-Timestamp", LocalDateTime.now().toString());
-
-        // if request is not a sub path of the proxy path then do nothing
-        if (!requestPath.startsWith(ProxyResource.PROXY_BASE_PATH)) {
-            LOG.info("PRE-FILTER: Not the proxied path. Skipping filtering.");
-            return;
-        }
-
-        // Personalized validation, eg authZ or any business related validation can occur in this method
-        validateRequest(requestContext);
-
-        // a caller may ask for the payloads to be forwarded without any RPS transformation
-        if (!allowIgnoreTransformHeader && TransformBypass.isPresent(requestContext)) {
-            LOG.warn("PRE-FILTER: {} was sent while the transform bypass is disabled by configuration."
-                    + " See the proxy.transform.allow-ignore-header property.", TransformBypass.HEADER_NAME);
-            requestContext.abortWith(Response.status(Response.Status.FORBIDDEN)
-                    .entity(String.format("The %s header is not allowed on this proxy.",
-                            TransformBypass.HEADER_NAME))
-                    .build());
-            return;
-        }
-
-        if (TransformBypass.isRequested(requestContext)) {
-            LOG.info("PRE-FILTER: {} is set, forwarding {} > {} without any transformation.",
-                    TransformBypass.HEADER_NAME, requestContext.getMethod(), requestPath);
-            return;
-        }
-
-        // Resolved even when nothing is transformed BEFORE: an unknown value must never reach the
-        // proxied API, whose response may have to be transformed AFTER with that secrets manager.
-        UUID secretsManager;
-        try {
-            secretsManager = secretsManagerResolver.resolve(requestContext);
-        } catch (UnknownSecretsManagerException e) {
-            requestContext.abortWith(e.getResponse());
-            return;
-        }
-        requestContext.setProperty(SecretsManagerResolver.REQUEST_PROPERTY, secretsManager);
-
-        // now check if we should transform payload BEFORE invoking proxified target url
-        String proxyUrlPath = requestPath.substring(ProxyResource.PROXY_BASE_PATH.length()).replaceAll("//","/").toLowerCase();
-        LOG.info("PRE-FILTER: Comparing if we need to transform url path: BEFORE: {} > {}", requestContext.getMethod(), proxyUrlPath);
-        EndPointTransformConfig cfg = endpointTransformer.getEndpointTransformConfig(requestContext.getMethod(), proxyUrlPath, "BEFORE");
-        if (cfg != null) {
-            LOG.info("PRE-FILTER: Transforming {} > {}", requestContext.getMethod(), requestContext.getUriInfo().getPath());
-
-            try {
-                InputStream is = requestContext.getEntityStream();
-                String originalBody = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-
-                // TODO can we have a pre filter without transforming the body?
-                if (originalBody.isEmpty()) {
-                    throw new TransformException(String.format("Cannot transform BEFORE: %s : %s. Request's body is empty.", requestContext.getMethod(), proxyUrlPath));
-                }
-
-                // request headers to transform
-                MultivaluedMap<String, String> requestHeaders =  requestContext.getHeaders();
-
-                // we can also transform the values of the query parameters
-                MultivaluedMap<String, String> requestParams = requestContext.getUriInfo().getQueryParameters();
-
-                // perform actual transformation
-                String finalJson = endpointTransformer.transform(originalBody, requestHeaders, requestParams, cfg, secretsManager);
-
-                InputStream modifiedInputStream = new ByteArrayInputStream(finalJson.getBytes(StandardCharsets.UTF_8));
-                requestContext.setEntityStream(modifiedInputStream);
-            } catch (TransformException e) {
-                LOG.error("PRE-FILTER: Cannot transform response to tokenizer.", e);
-                requestContext.abortWith(Response.status(500).entity(e.getMessage()).build());
-            }
-        } else {
-            LOG.info("PRE-FILTER: No need to transform: {} > {}", requestContext.getMethod(), requestContext.getUriInfo().getPath());
-        }
     }
 
     /**
@@ -351,38 +252,5 @@ public class PreFilter implements ContainerRequestFilter {
         }
 
         return "unknown";
-    }
-
-    /**
-     * Sample method to validate the request, for instance filtering user agents or validate the actual content length
-     * is coherent with the request. if anything goes wrong then the request context is aborted.
-     * @param requestContext the container request context to validate
-     */
-    private void validateRequest(ContainerRequestContext requestContext) {
-        // Validation de sÃƒÂ©curitÃƒÂ© basique
-        String userAgent = requestContext.getHeaderString("User-Agent");
-        if (userAgent != null && userAgent.toLowerCase().contains("bot")) {
-            LOG.warn("RequÃƒÂªte suspecte dÃƒÂ©tectÃƒÂ©e (bot): " + userAgent);
-            // Optionnel : bloquer les bots
-            // requestContext.abortWith(Response.status(Response.Status.FORBIDDEN).build());
-        }
-
-        // Validation de la taille du contenu
-        String contentLength = requestContext.getHeaderString("Content-Length");
-        if (contentLength != null) {
-            try {
-                long length = Long.parseLong(contentLength);
-                if (length > 10_000_000) { // 10MB max
-                    LOG.warn("Request with too large body contents: " + length + " bytes");
-                    requestContext.abortWith(
-                            Response.status(Response.Status.REQUEST_ENTITY_TOO_LARGE)
-                                    .entity("Too large entity size")
-                                    .build()
-                    );
-                }
-            } catch (NumberFormatException e) {
-                LOG.warn("Content-Length is invalid: " + contentLength);
-            }
-        }
     }
 }

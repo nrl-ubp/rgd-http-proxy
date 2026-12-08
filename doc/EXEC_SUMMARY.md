@@ -10,7 +10,7 @@ The application is a Java 21 / Quarkus 3.25 service. It passes data to an anonym
 
 | Flow | Description |
 | --- | --- |
-| **HTTP(S) proxy** (`/proxy/**`) | Transparent reverse proxy. Pre/post filters transform requests and responses of a proxied service according to a JSON configuration (JSON paths, headers, URL paths, query parameters). |
+| **HTTP(S) proxy** (`/proxy/<context>/**`) | Transparent reverse proxy in front of several REST servers, each under its own context (`http_transform_config.json`). Request/response filters transform the payloads of each server according to its own JSON configuration (JSON paths, headers, URL paths, query parameters). |
 | **Transform API** (`/transform`) | Standalone REST endpoint to protect/unprotect sets of values, each with its own jurisdiction. |
 | **Flight SQL server** | BI and ODBC clients query a tokenized database; results are detokenized on the way back, and `transform()` / `transform_search()` SQL extensions let users search with clear values. |
 | **IBM MQ queue proxy** | Reads JSON messages from input queues, transforms them and writes them to output queues (with error queues). |
@@ -36,7 +36,8 @@ The application is a Java 21 / Quarkus 3.25 service. It passes data to an anonym
 | `rgd-proxy-filetransform` | File transformation service, `/api/file-transform` endpoints and the `FileTransformTriggerApp` batch tool for schedulers. |
 | `rgd-proxy-flightsql` | Apache Arrow Flight SQL server: result-set detokenization, SQL `transform()` rewriting, mapping configuration, TLS support, token-mapping index resolution, ODBC client package for Windows and a test-data loader. The only module that depends on Arrow. |
 | `rgd-proxy-queue` | IBM MQ proxy. Reactive (Mutiny) pipelines per route, shared connections, failure classification, error queues, reconnect backoff, `/api/queue/routes` endpoint and readiness health check. The only module that depends on the IBM MQ client. |
-| `rgd-proxy-hub` | The deployable application. Hosts the proxy resource and filters, `/transform`, `/auth`, WDX1 token utilities (`/utils/wdx1/concat`), Kerberos/LDAP security, the `X-Proxy-Ignore-Transform` bypass (can be disabled), secrets-manager resolution, OpenAPI/Swagger, and configuration and certificate generator tools. Also holds the wiring tests of all features. |
+| `rgd-proxy-rest` | HTTP(S) proxy: the `/proxy/<context>/**` resource, the servers of `http_transform_config.json`, the request/response transformation filters, the `X-Proxy-Ignore-Transform` bypass (can be disabled), the secrets-manager header resolution and the forwarding, with a `DownstreamAuthorization` contract implemented by the application. |
+| `rgd-proxy-hub` | The deployable application. Hosts the authentication filter, `/transform`, `/auth`, WDX1 token utilities (`/utils/wdx1/concat`), Kerberos/LDAP security (including the downstream Kerberos tickets of the proxy), OpenAPI/Swagger, and configuration and certificate generator tools. Also holds the wiring tests of all features. |
 
 ## Technology stack
 

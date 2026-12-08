@@ -1,4 +1,4 @@
-package com.ubp.rgd.proxy.filters;
+package com.ubp.rgd.proxy.rest.filters;
 
 import jakarta.ws.rs.container.ContainerRequestContext;
 import org.junit.jupiter.api.Test;

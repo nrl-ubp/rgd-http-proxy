@@ -56,11 +56,6 @@ final class ScriptedTransformer implements EndPointTransformer {
     }
 
     @Override
-    public EndPointTransformConfig getEndpointTransformConfig(String apiMethod, String apiPath, String when) {
-        return fpe.getEndpointTransformConfig(apiMethod, apiPath, when);
-    }
-
-    @Override
     public String transform(String json, MultivaluedMap<String, String> headers,
                             MultivaluedMap<String, String> queryParameters, EndPointTransformConfig cfg,
                             UUID secretsManager) throws TransformException {

@@ -1,4 +1,4 @@
-package com.ubp.rgd.proxy.filters;
+package com.ubp.rgd.proxy.rest.filters;
 
 import jakarta.ws.rs.container.ContainerRequestContext;
 
@@ -6,8 +6,8 @@ import jakarta.ws.rs.container.ContainerRequestContext;
  * Reads the {@value #HEADER_NAME} request header, through which a caller asks the proxy to forward a
  * request <b>without any RPS transformation</b>, whatever the endpoint transform configuration says.
  * <p>
- * The header is honoured by {@link PreFilter} and {@link PostFilter} only, and only when
- * {@code proxy.transform.allow-ignore-header} is enabled. {@link PostFilter} reads it from the
+ * The header is honoured by {@link ProxyRequestFilter} and {@link ProxyResponseFilter} only, and only when
+ * {@code proxy.transform.allow-ignore-header} is enabled. {@link ProxyResponseFilter} reads it from the
  * <b>request</b> too: the response is never inspected for it.
  * <p>
  * Stateless on purpose, so that both {@code @Provider} filters can use it without an extra bean.

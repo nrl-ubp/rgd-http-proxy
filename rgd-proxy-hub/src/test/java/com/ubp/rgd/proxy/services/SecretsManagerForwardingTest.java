@@ -1,15 +1,11 @@
 package com.ubp.rgd.proxy.services;
 
 import com.ubp.rgd.proxy.transform.model.MappedValue;
-import com.ubp.rgd.proxy.exception.UnknownSecretsManagerException;
+import com.ubp.rgd.proxy.rest.secrets.UnknownSecretsManagerException;
 import com.ubp.rgd.proxy.transform.EndPointTransformer;
 import com.ubp.rgd.proxy.transform.api.TransformRequest;
 import com.ubp.rgd.proxy.transform.api.TransformSet;
 import com.ubp.rgd.proxy.transform.api.TransformValue;
-import jakarta.ws.rs.client.Invocation;
-import jakarta.ws.rs.core.HttpHeaders;
-import jakarta.ws.rs.core.MultivaluedHashMap;
-import jakarta.ws.rs.core.MultivaluedMap;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -37,7 +33,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Checks that the service behind {@code /transform} transforms each set with the secrets manager
- * of its jurisdiction, and that the selecting header never reaches the proxied API.
+ * of its jurisdiction.
  */
 public class SecretsManagerForwardingTest {
 
@@ -86,25 +82,6 @@ public class SecretsManagerForwardingTest {
         TransformRequest request = new TransformRequest();
         request.setSets(Arrays.asList(sets));
         return request;
-    }
-
-    @Test
-    @DisplayName("The secrets manager header is not forwarded to the proxied API")
-    void proxyServiceStripsTheHeader() {
-        ProxyService proxyService = new ProxyService();
-        proxyService.secretsManagerHeader = TestSecretsManagers.HEADER;
-
-        MultivaluedMap<String, String> requestHeaders = new MultivaluedHashMap<>();
-        requestHeaders.add("x-proxy-jurisdiction", "CH");
-        requestHeaders.add("Accept", "application/json");
-        HttpHeaders headers = mock(HttpHeaders.class);
-        when(headers.getRequestHeaders()).thenReturn(requestHeaders);
-        Invocation.Builder builder = mock(Invocation.Builder.class);
-
-        proxyService.copyHeaders(headers, builder);
-
-        verify(builder).header("Accept", "application/json");
-        verify(builder, never()).header(eq("x-proxy-jurisdiction"), anyString());
     }
 
     /** A transformer mock that hands every value back as transformed, unchanged. */

@@ -1,9 +1,9 @@
-package com.ubp.rgd.proxy.filters;
+package com.ubp.rgd.proxy.rest.filters;
 
-import com.ubp.rgd.proxy.exception.UnknownSecretsManagerException;
-import com.ubp.rgd.proxy.resources.ProxyResource;
-import com.ubp.rgd.proxy.security.SecurityContext;
-import com.ubp.rgd.proxy.services.SecretsManagerResolver;
+import com.ubp.rgd.proxy.rest.HttpProxyRegistry;
+import com.ubp.rgd.proxy.rest.ProxiedRequest;
+import com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver;
+import com.ubp.rgd.proxy.rest.secrets.UnknownSecretsManagerException;
 import com.ubp.rgd.proxy.transform.config.EndPointTransformConfig;
 import com.ubp.rgd.proxy.transform.EndPointTransformer;
 import com.ubp.rgd.proxy.transform.TransformException;
@@ -20,30 +20,30 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The PostFilter will actually make the RegData transformation depending on the configuration
- * of the data structure and the rules to apply.
+ * Transforms the responses of the proxied servers ({@code /proxy/<context>/**}) with the AFTER endpoint
+ * configurations of the server of the request, see {@link HttpProxyRegistry}.
  * Please note that there is no authorization management here since we trust the caller to apply restrictions
  * on the data being traversed by this proxy.
  */
 @Provider
-public class PostFilter implements ContainerResponseFilter {
-    private static final Logger LOG = LoggerFactory.getLogger(PostFilter.class);
-
-    /**
-     * Security context can be used to configure the authorizations for the transformers
-     * depending on the implementations
-     */
-    @Inject
-    private SecurityContext securityContext;
+public class ProxyResponseFilter implements ContainerResponseFilter {
+    private static final Logger LOG = LoggerFactory.getLogger(ProxyResponseFilter.class);
 
     @Inject
     EndPointTransformer endPointTransformer;
 
     /**
-     * Selects the RPS secrets manager when {@link PreFilter} has not already done it.
+     * The proxied servers and their transform configurations.
+     */
+    @Inject
+    HttpProxyRegistry registry;
+
+    /**
+     * Selects the RPS secrets manager when {@link ProxyRequestFilter} has not already done it.
      */
     @Inject
     SecretsManagerResolver secretsManagerResolver;
@@ -51,7 +51,7 @@ public class PostFilter implements ContainerResponseFilter {
     /**
      * Whether a caller is allowed to skip the RPS transformation with the
      * {@value TransformBypass#HEADER_NAME} header. A request asking for a bypass while this is disabled
-     * has already been rejected by {@link PreFilter}; the property is read here as well so that both
+     * has already been rejected by {@link ProxyRequestFilter}; the property is read here as well so that both
      * filters stay independently correct.
      */
     @ConfigProperty(name = "proxy.transform.allow-ignore-header", defaultValue = "true")
@@ -68,15 +68,16 @@ public class PostFilter implements ContainerResponseFilter {
             return;
         }
 
-        String requestPath = requestContext.getUriInfo().getPath().replaceAll("//", "/").toLowerCase();
+        String requestPath = requestContext.getUriInfo().getPath().replaceAll("//", "/");
 
         // if request is not a sub path of the proxy path
-        if (!requestPath.startsWith(ProxyResource.PROXY_BASE_PATH)) {
-            LOG.info("POST-FILTER: Not the proxied path. Skipping filtering.");
+        Optional<ProxiedRequest> proxied = registry.resolve(requestPath);
+        if (proxied.isEmpty()) {
+            LOG.info("POST-FILTER: Not a proxied server path. Skipping filtering.");
             return;
         }
 
-        String proxyUrlPath = requestPath.substring(ProxyResource.PROXY_BASE_PATH.length()).replaceAll("//", "/").toLowerCase();
+        String proxyUrlPath = proxied.get().path().toLowerCase();
 
         // the caller may have asked for the payloads to be returned without any RPS transformation
         if (allowIgnoreTransformHeader && TransformBypass.isRequested(requestContext)) {
@@ -87,8 +88,10 @@ public class PostFilter implements ContainerResponseFilter {
             return;
         }
 
-        LOG.info("POST filter: Comparing if we need to transform url path: AFTER: {} > {}", requestContext.getMethod(), proxyUrlPath);
-        EndPointTransformConfig cfg = endPointTransformer.getEndpointTransformConfig(requestContext.getMethod(), proxyUrlPath, "AFTER");
+        LOG.info("POST filter: Comparing if we need to transform url path: AFTER: {} {} > {}",
+                proxied.get().target().name(), requestContext.getMethod(), proxyUrlPath);
+        EndPointTransformConfig cfg = proxied.get().target()
+                .findTransformConfig(requestContext.getMethod(), proxyUrlPath, "AFTER");
         if (cfg != null) {
             LOG.info("POST filter: Transforming {} > {}", requestContext.getMethod(), requestContext.getUriInfo().getPath());
 
@@ -137,7 +140,7 @@ public class PostFilter implements ContainerResponseFilter {
     }
 
     /**
-     * @return the secrets manager {@link PreFilter} resolved for this request, or a fresh resolution
+     * @return the secrets manager {@link ProxyRequestFilter} resolved for this request, or a fresh resolution
      *         when it did not run
      * @throws UnknownSecretsManagerException when the header names an unknown secrets manager
      */

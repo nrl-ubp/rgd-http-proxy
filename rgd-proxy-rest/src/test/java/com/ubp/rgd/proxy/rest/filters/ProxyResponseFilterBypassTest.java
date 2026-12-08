@@ -1,6 +1,7 @@
-package com.ubp.rgd.proxy.filters;
+package com.ubp.rgd.proxy.rest.filters;
 
-import com.ubp.rgd.proxy.services.TestSecretsManagers;
+import com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers;
+import com.ubp.rgd.proxy.rest.HttpProxyTarget;
 import com.ubp.rgd.proxy.transform.EndPointTransformer;
 import com.ubp.rgd.proxy.transform.config.EndPointTransformConfig;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -23,14 +24,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Covers how {@link PostFilter} honours the {@value TransformBypass#HEADER_NAME} header. The
- * authentication of {@link PreFilter} is out of reach of a plain unit test, so the pre-filter side of
- * the bypass is covered by {@link PreFilterBypassTest}.
+ * Covers how {@link ProxyResponseFilter} honours the {@value TransformBypass#HEADER_NAME} header. The
+ * request side of the bypass is covered by {@link ProxyRequestFilterBypassTest}.
  */
-class PostFilterBypassTest {
+class ProxyResponseFilterBypassTest {
 
-    private PostFilter filter;
+    private ProxyResponseFilter filter;
     private EndPointTransformer transformer;
+    private HttpProxyTarget target;
     private ContainerRequestContext requestContext;
     private ContainerResponseContext responseContext;
     private MultivaluedMap<String, Object> responseHeaders;
@@ -38,7 +39,9 @@ class PostFilterBypassTest {
     @BeforeEach
     void setUp() {
         transformer = mock(EndPointTransformer.class);
-        filter = new PostFilter();
+        target = TestTargets.target();
+        filter = new ProxyResponseFilter();
+        filter.registry = TestTargets.registry(target);
         filter.endPointTransformer = transformer;
         filter.secretsManagerResolver = TestSecretsManagers.resolver();
         filter.allowIgnoreTransformHeader = true;
@@ -46,7 +49,7 @@ class PostFilterBypassTest {
         requestContext = mock(ContainerRequestContext.class);
         when(requestContext.getMethod()).thenReturn("GET");
         UriInfo uriInfo = mock(UriInfo.class);
-        when(uriInfo.getPath()).thenReturn("/proxy/persons");
+        when(uriInfo.getPath()).thenReturn(TestTargets.PROXY_PATH + "/persons");
         when(uriInfo.getQueryParameters()).thenReturn(new MultivaluedHashMap<>());
         when(requestContext.getUriInfo()).thenReturn(uriInfo);
 
@@ -63,7 +66,7 @@ class PostFilterBypassTest {
 
         filter.filter(requestContext, responseContext);
 
-        verify(transformer, never()).getEndpointTransformConfig(anyString(), anyString(), anyString());
+        verify(target, never()).findTransformConfig(anyString(), anyString(), anyString());
         verify(responseContext, never()).setEntity(any());
     }
 
@@ -79,7 +82,7 @@ class PostFilterBypassTest {
     @Test
     void shouldEchoTheHeaderEvenWhenNoTransformationWasConfigured() {
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn("true");
-        when(transformer.getEndpointTransformConfig(anyString(), anyString(), anyString()))
+        when(target.findTransformConfig(anyString(), anyString(), anyString()))
                 .thenReturn(null);
 
         filter.filter(requestContext, responseContext);
@@ -91,7 +94,7 @@ class PostFilterBypassTest {
     void shouldTransformAsUsualWithoutTheHeader() throws Exception {
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn(null);
         EndPointTransformConfig config = new EndPointTransformConfig();
-        when(transformer.getEndpointTransformConfig("GET", "/persons", "AFTER")).thenReturn(config);
+        when(target.findTransformConfig("GET", "/persons", "AFTER")).thenReturn(config);
         when(transformer.transform(anyString(), any(), any(), any(), any())).thenReturn("{\"name\":\"John\"}");
 
         filter.filter(requestContext, responseContext);
@@ -106,7 +109,7 @@ class PostFilterBypassTest {
     void shouldTransformAsUsualOnANonEnablingValue() throws Exception {
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn("false");
         EndPointTransformConfig config = new EndPointTransformConfig();
-        when(transformer.getEndpointTransformConfig("GET", "/persons", "AFTER")).thenReturn(config);
+        when(target.findTransformConfig("GET", "/persons", "AFTER")).thenReturn(config);
         when(transformer.transform(anyString(), any(), any(), any(), any())).thenReturn("{\"name\":\"John\"}");
 
         filter.filter(requestContext, responseContext);
@@ -120,7 +123,7 @@ class PostFilterBypassTest {
         filter.allowIgnoreTransformHeader = false;
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn("true");
         EndPointTransformConfig config = new EndPointTransformConfig();
-        when(transformer.getEndpointTransformConfig("GET", "/persons", "AFTER")).thenReturn(config);
+        when(target.findTransformConfig("GET", "/persons", "AFTER")).thenReturn(config);
         when(transformer.transform(anyString(), any(), any(), any(), any())).thenReturn("{\"name\":\"John\"}");
 
         filter.filter(requestContext, responseContext);

@@ -1,6 +1,6 @@
 package com.ubp.rgd.proxy.resources;
 
-import com.ubp.rgd.proxy.services.SecretsManagerResolver;
+import com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.InstanceHandle;
 import io.quarkus.smallrye.openapi.OpenApiFilter;

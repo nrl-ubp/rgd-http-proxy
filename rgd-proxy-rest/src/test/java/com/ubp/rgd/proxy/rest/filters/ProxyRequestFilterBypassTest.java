@@ -1,6 +1,7 @@
-package com.ubp.rgd.proxy.filters;
+package com.ubp.rgd.proxy.rest.filters;
 
-import com.ubp.rgd.proxy.services.TestSecretsManagers;
+import com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers;
+import com.ubp.rgd.proxy.rest.HttpProxyTarget;
 import com.ubp.rgd.proxy.transform.EndPointTransformer;
 import com.ubp.rgd.proxy.transform.config.EndPointTransformConfig;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -26,25 +27,25 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Covers how {@link PreFilter} honours the {@value TransformBypass#HEADER_NAME} header. The
- * authentication is switched off through {@code proxy.prefilter.auth-enabled}, so that these tests
- * exercise the transformation path only.
+ * Covers how {@link ProxyRequestFilter} honours the {@value TransformBypass#HEADER_NAME} header. The
+ * authentication is done before, by the application, and is out of the scope of these tests.
  */
-class PreFilterBypassTest {
+class ProxyRequestFilterBypassTest {
 
-    private PreFilter filter;
+    private ProxyRequestFilter filter;
     private EndPointTransformer transformer;
+    private HttpProxyTarget target;
     private ContainerRequestContext requestContext;
 
     @BeforeEach
     void setUp() {
         transformer = mock(EndPointTransformer.class);
-        filter = new PreFilter();
+        target = TestTargets.target();
+        filter = new ProxyRequestFilter();
+        filter.registry = TestTargets.registry(target);
         filter.endpointTransformer = transformer;
         filter.secretsManagerResolver = TestSecretsManagers.resolver();
         filter.allowIgnoreTransformHeader = true;
-        // Authentication is covered elsewhere and needs a live KDC: keep it out of these tests.
-        filter.preFilterAuthEnabled = "false";
 
         requestContext = mock(ContainerRequestContext.class);
         when(requestContext.getMethod()).thenReturn("POST");
@@ -52,7 +53,7 @@ class PreFilterBypassTest {
         when(requestContext.getEntityStream()).thenReturn(bodyStream());
 
         UriInfo uriInfo = mock(UriInfo.class);
-        when(uriInfo.getPath()).thenReturn("/proxy/persons");
+        when(uriInfo.getPath()).thenReturn(TestTargets.PROXY_PATH + "/persons");
         MultivaluedMap<String, String> params = new MultivaluedHashMap<>();
         when(uriInfo.getQueryParameters()).thenReturn(params);
         when(requestContext.getUriInfo()).thenReturn(uriInfo);
@@ -64,7 +65,7 @@ class PreFilterBypassTest {
 
         filter.filter(requestContext);
 
-        verify(transformer, never()).getEndpointTransformConfig(anyString(), anyString(), anyString());
+        verify(target, never()).findTransformConfig(anyString(), anyString(), anyString());
         verify(requestContext, never()).setEntityStream(any());
         verify(requestContext, never()).abortWith(any());
     }
@@ -75,14 +76,14 @@ class PreFilterBypassTest {
 
         filter.filter(requestContext);
 
-        verify(transformer, never()).getEndpointTransformConfig(anyString(), anyString(), anyString());
+        verify(target, never()).findTransformConfig(anyString(), anyString(), anyString());
     }
 
     @Test
     void shouldTransformAsUsualWithoutTheHeader() throws Exception {
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn(null);
         EndPointTransformConfig config = new EndPointTransformConfig();
-        when(transformer.getEndpointTransformConfig("POST", "/persons", "BEFORE")).thenReturn(config);
+        when(target.findTransformConfig("POST", "/persons", "BEFORE")).thenReturn(config);
         when(transformer.transform(anyString(), any(), any(), any(), any())).thenReturn("{\"name\":\"RG{x}\"}");
 
         filter.filter(requestContext);
@@ -97,7 +98,7 @@ class PreFilterBypassTest {
     void shouldTransformAsUsualOnANonEnablingValue() throws Exception {
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn("false");
         EndPointTransformConfig config = new EndPointTransformConfig();
-        when(transformer.getEndpointTransformConfig("POST", "/persons", "BEFORE")).thenReturn(config);
+        when(target.findTransformConfig("POST", "/persons", "BEFORE")).thenReturn(config);
         when(transformer.transform(anyString(), any(), any(), any(), any())).thenReturn("{\"name\":\"RG{x}\"}");
 
         filter.filter(requestContext);
@@ -115,7 +116,7 @@ class PreFilterBypassTest {
         ArgumentCaptor<Response> response = ArgumentCaptor.forClass(Response.class);
         verify(requestContext).abortWith(response.capture());
         assertEquals(Response.Status.FORBIDDEN.getStatusCode(), response.getValue().getStatus());
-        verify(transformer, never()).getEndpointTransformConfig(anyString(), anyString(), anyString());
+        verify(target, never()).findTransformConfig(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -133,7 +134,7 @@ class PreFilterBypassTest {
     void shouldNotRejectARequestWithoutTheHeaderWhenItIsDisabled() throws Exception {
         filter.allowIgnoreTransformHeader = false;
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn(null);
-        when(transformer.getEndpointTransformConfig(anyString(), anyString(), anyString()))
+        when(target.findTransformConfig(anyString(), anyString(), anyString()))
                 .thenReturn(null);
 
         filter.filter(requestContext);
@@ -146,7 +147,7 @@ class PreFilterBypassTest {
         // Without the bypass an empty body raises an TransformException and aborts with a 500.
         when(requestContext.getEntityStream())
                 .thenReturn(new ByteArrayInputStream(new byte[0]));
-        when(transformer.getEndpointTransformConfig("POST", "/persons", "BEFORE"))
+        when(target.findTransformConfig("POST", "/persons", "BEFORE"))
                 .thenReturn(new EndPointTransformConfig());
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn("true");
 
@@ -165,18 +166,7 @@ class PreFilterBypassTest {
         filter.filter(requestContext);
 
         verify(requestContext, never()).abortWith(any());
-        verify(transformer, never()).getEndpointTransformConfig(anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void shouldAddTheProxyDebugHeadersWhateverTheBypass() throws Exception {
-        MultivaluedMap<String, String> headers = new MultivaluedHashMap<>();
-        when(requestContext.getHeaders()).thenReturn(headers);
-        when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn("true");
-
-        filter.filter(requestContext);
-
-        assertTrue(headers.containsKey("X-Proxy-Processed"));
+        verify(target, never()).findTransformConfig(anyString(), anyString(), anyString());
     }
 
     private static InputStream bodyStream() {

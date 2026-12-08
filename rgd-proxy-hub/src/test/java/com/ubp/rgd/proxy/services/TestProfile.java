@@ -19,7 +19,6 @@ public class TestProfile implements QuarkusTestProfile {
     @Override
     public Map<String, String> getConfigOverrides() {
         Map<String, String> props = new java.util.HashMap<>(Map.of(
-                "proxy.target.base-url", "http://localhost:37200",
                 "quarkus.log.console.json.enabled", "false",
                 "proxy.prefilter.auth-enabled", "false",
                 "token.utils.wdx1.authorized-spn", "HTTP/wdxe01.corp.ubp.ch",
@@ -29,7 +28,8 @@ public class TestProfile implements QuarkusTestProfile {
                 "proxy.transform.endpoint.right-context-right", "Transform"
         ));
 
-        props.put("proxy.transform.config-file", "./src/test/resources/rps_transform_config.json");
+        // The servers proxied under /proxy: PersonServer under /proxy/persons, see PersonServer
+        props.put("proxy.http.config-file", "./src/test/resources/http_transform_config.json");
         props.put("proxy.transform.http-secrets-manager-header", "X-Proxy-Jurisdiction");
         props.put("proxy.transform.http-secrets-manager-mapping-file", "./src/test/resources/secrets_manager_mapping.json");
         // Token secrets manager resolution: no database is reachable in the tests, the lookups are mocked

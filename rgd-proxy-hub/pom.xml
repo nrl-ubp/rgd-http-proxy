@@ -67,6 +67,10 @@
             <groupId>com.ubp.rgd.proxy</groupId>
             <artifactId>rgd-proxy-queue</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.ubp.rgd.proxy</groupId>
+            <artifactId>rgd-proxy-rest</artifactId>
+        </dependency>
 
         <!-- Logging facade used by all our classes -->
         <dependency>

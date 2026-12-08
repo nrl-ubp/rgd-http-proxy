@@ -1,7 +1,8 @@
-package com.ubp.rgd.proxy.filters;
+package com.ubp.rgd.proxy.rest.filters;
 
-import com.ubp.rgd.proxy.services.SecretsManagerResolver;
-import com.ubp.rgd.proxy.services.TestSecretsManagers;
+import com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver;
+import com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers;
+import com.ubp.rgd.proxy.rest.HttpProxyTarget;
 import com.ubp.rgd.proxy.transform.EndPointTransformer;
 import com.ubp.rgd.proxy.transform.config.EndPointTransformConfig;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -17,9 +18,9 @@ import org.mockito.ArgumentCaptor;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 
-import static com.ubp.rgd.proxy.services.TestSecretsManagers.CH;
-import static com.ubp.rgd.proxy.services.TestSecretsManagers.HEADER;
-import static com.ubp.rgd.proxy.services.TestSecretsManagers.LU;
+import static com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers.CH;
+import static com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers.HEADER;
+import static com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers.LU;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -30,29 +31,32 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Covers how {@link PreFilter} and {@link PostFilter} select the RPS secrets manager from the
+ * Covers how {@link ProxyRequestFilter} and {@link ProxyResponseFilter} select the RPS secrets manager from the
  * {@value TestSecretsManagers#HEADER} header.
  */
 class SecretsManagerFilterTest {
 
     private EndPointTransformer transformer;
-    private PreFilter preFilter;
-    private PostFilter postFilter;
+    private HttpProxyTarget target;
+    private ProxyRequestFilter preFilter;
+    private ProxyResponseFilter postFilter;
     private ContainerRequestContext requestContext;
     private ContainerResponseContext responseContext;
 
     @BeforeEach
     void setUp() throws Exception {
         transformer = mock(EndPointTransformer.class);
+        target = TestTargets.target();
         when(transformer.transform(anyString(), any(), any(), any(), any())).thenReturn("{}");
 
-        preFilter = new PreFilter();
+        preFilter = new ProxyRequestFilter();
+        preFilter.registry = TestTargets.registry(target);
         preFilter.endpointTransformer = transformer;
         preFilter.allowIgnoreTransformHeader = true;
-        preFilter.preFilterAuthEnabled = "false";
         preFilter.secretsManagerResolver = TestSecretsManagers.resolver();
 
-        postFilter = new PostFilter();
+        postFilter = new ProxyResponseFilter();
+        postFilter.registry = TestTargets.registry(target);
         postFilter.endPointTransformer = transformer;
         postFilter.allowIgnoreTransformHeader = true;
         postFilter.secretsManagerResolver = TestSecretsManagers.resolver();
@@ -63,7 +67,7 @@ class SecretsManagerFilterTest {
         when(requestContext.getEntityStream())
                 .thenReturn(new ByteArrayInputStream("{\"name\":\"John\"}".getBytes(StandardCharsets.UTF_8)));
         UriInfo uriInfo = mock(UriInfo.class);
-        when(uriInfo.getPath()).thenReturn("/proxy/persons");
+        when(uriInfo.getPath()).thenReturn(TestTargets.PROXY_PATH + "/persons");
         when(uriInfo.getQueryParameters()).thenReturn(new MultivaluedHashMap<>());
         when(requestContext.getUriInfo()).thenReturn(uriInfo);
 
@@ -75,9 +79,9 @@ class SecretsManagerFilterTest {
 
     @Test
     @DisplayName("The request is transformed with the secrets manager named by the header")
-    void preFilterForwardsTheMappedSecretsManager() throws Exception {
+    void requestFilterForwardsTheMappedSecretsManager() throws Exception {
         when(requestContext.getHeaderString(HEADER)).thenReturn("ch");
-        when(transformer.getEndpointTransformConfig("POST", "/persons", "BEFORE"))
+        when(target.findTransformConfig("POST", "/persons", "BEFORE"))
                 .thenReturn(new EndPointTransformConfig());
 
         preFilter.filter(requestContext);
@@ -89,8 +93,8 @@ class SecretsManagerFilterTest {
 
     @Test
     @DisplayName("Without the header the default mapping is used")
-    void preFilterUsesTheDefault() throws Exception {
-        when(transformer.getEndpointTransformConfig("POST", "/persons", "BEFORE"))
+    void requestFilterUsesTheDefault() throws Exception {
+        when(target.findTransformConfig("POST", "/persons", "BEFORE"))
                 .thenReturn(new EndPointTransformConfig());
 
         preFilter.filter(requestContext);
@@ -100,9 +104,9 @@ class SecretsManagerFilterTest {
 
     @Test
     @DisplayName("An unknown value is rejected with a 400 even when nothing is transformed BEFORE")
-    void preFilterRejectsAnUnknownValue() throws Exception {
+    void requestFilterRejectsAnUnknownValue() throws Exception {
         when(requestContext.getHeaderString(HEADER)).thenReturn("MC");
-        when(transformer.getEndpointTransformConfig(anyString(), anyString(), anyString())).thenReturn(null);
+        when(target.findTransformConfig(anyString(), anyString(), anyString())).thenReturn(null);
 
         preFilter.filter(requestContext);
 
@@ -110,12 +114,12 @@ class SecretsManagerFilterTest {
         verify(requestContext).abortWith(response.capture());
         assertEquals(400, response.getValue().getStatus());
         verify(transformer, never()).transform(anyString(), any(), any(), any(), any());
-        verify(transformer, never()).getEndpointTransformConfig(anyString(), anyString(), anyString());
+        verify(target, never()).findTransformConfig(anyString(), anyString(), anyString());
     }
 
     @Test
     @DisplayName("A bypassed request does not need a known secrets manager")
-    void preFilterBypassSkipsTheResolution() throws Exception {
+    void requestFilterBypassSkipsTheResolution() throws Exception {
         when(requestContext.getHeaderString(TransformBypass.HEADER_NAME)).thenReturn("true");
         when(requestContext.getHeaderString(HEADER)).thenReturn("MC");
 
@@ -127,7 +131,7 @@ class SecretsManagerFilterTest {
 
     @Test
     @DisplayName("A non proxied path ignores the header")
-    void preFilterIgnoresNonProxiedPaths() throws Exception {
+    void requestFilterIgnoresNonProxiedPaths() throws Exception {
         UriInfo uriInfo = mock(UriInfo.class);
         when(uriInfo.getPath()).thenReturn("/transform");
         when(requestContext.getUriInfo()).thenReturn(uriInfo);
@@ -139,11 +143,11 @@ class SecretsManagerFilterTest {
     }
 
     @Test
-    @DisplayName("The response is transformed with the secrets manager the PreFilter resolved")
-    void postFilterReusesThePreFilterResolution() throws Exception {
+    @DisplayName("The response is transformed with the secrets manager the ProxyRequestFilter resolved")
+    void responseFilterReusesTheRequestFilterResolution() throws Exception {
         when(requestContext.getMethod()).thenReturn("GET");
         when(requestContext.getProperty(SecretsManagerResolver.REQUEST_PROPERTY)).thenReturn(CH);
-        when(transformer.getEndpointTransformConfig("GET", "/persons", "AFTER"))
+        when(target.findTransformConfig("GET", "/persons", "AFTER"))
                 .thenReturn(new EndPointTransformConfig());
 
         postFilter.filter(requestContext, responseContext);
@@ -153,11 +157,11 @@ class SecretsManagerFilterTest {
     }
 
     @Test
-    @DisplayName("The PostFilter resolves the header itself when the PreFilter did not")
-    void postFilterResolvesWhenNeeded() throws Exception {
+    @DisplayName("The ProxyResponseFilter resolves the header itself when the ProxyRequestFilter did not")
+    void responseFilterResolvesWhenNeeded() throws Exception {
         when(requestContext.getMethod()).thenReturn("GET");
         when(requestContext.getHeaderString(HEADER)).thenReturn("CH");
-        when(transformer.getEndpointTransformConfig("GET", "/persons", "AFTER"))
+        when(target.findTransformConfig("GET", "/persons", "AFTER"))
                 .thenReturn(new EndPointTransformConfig());
 
         postFilter.filter(requestContext, responseContext);
@@ -166,11 +170,11 @@ class SecretsManagerFilterTest {
     }
 
     @Test
-    @DisplayName("The PostFilter answers 400 rather than transform with an unknown secrets manager")
-    void postFilterRejectsAnUnknownValue() throws Exception {
+    @DisplayName("The ProxyResponseFilter answers 400 rather than transform with an unknown secrets manager")
+    void responseFilterRejectsAnUnknownValue() throws Exception {
         when(requestContext.getMethod()).thenReturn("GET");
         when(requestContext.getHeaderString(HEADER)).thenReturn("MC");
-        when(transformer.getEndpointTransformConfig("GET", "/persons", "AFTER"))
+        when(target.findTransformConfig("GET", "/persons", "AFTER"))
                 .thenReturn(new EndPointTransformConfig());
 
         postFilter.filter(requestContext, responseContext);

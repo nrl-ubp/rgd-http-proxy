@@ -14,10 +14,11 @@ import java.util.regex.Pattern;
 /**
  * Transforms the data of an endpoint, whatever the underlying tokenizer.
  * <p>
- * Everything that does not depend on the tokenizer, that is reading the configuration, locating the
- * values to transform in the payload, the headers and the query parameters, and writing the results
- * back, is implemented once in {@link AbstractEndPointTransformer}. An implementation only has to
- * provide {@link #transformData}, which is where the values are actually protected or unprotected.
+ * Everything that does not depend on the tokenizer, that is locating the values to transform in the
+ * payload, the headers and the query parameters, and writing the results back, is implemented once in
+ * {@link AbstractEndPointTransformer}. An implementation only has to provide {@link #transformData},
+ * which is where the values are actually protected or unprotected. Which endpoints are transformed is
+ * decided by the callers, e.g. the HTTP proxy of {@code rgd-proxy-rest}.
  *
  * <p>
  * Every transformation can name the RPS secrets manager to use. {@code null} lets the tokenizer
@@ -57,16 +58,6 @@ public interface EndPointTransformer {
     }
 
     /**
-     * Get the transformation configuration matching an endpoint.
-     *
-     * @param apiMethod the HTTP method of the request
-     * @param apiPath   the path of the API
-     * @param when      {@code BEFORE} or {@code AFTER}, that is request or response
-     * @return the matching configuration, or {@code null} when nothing has to be transformed
-     */
-    EndPointTransformConfig getEndpointTransformConfig(String apiMethod, String apiPath, String when);
-
-    /**
      * Apply the transformation described by an endpoint configuration to a request or a response.
      *
      * @param json            the JSON payload
@@ -76,7 +67,6 @@ public interface EndPointTransformer {
      * @param secretsManager  the secrets manager to use, {@code null} for the tokenizer's default
      * @return the transformed JSON payload
      * @throws TransformException when the transformation fails
-     * @see #getEndpointTransformConfig(String, String, String)
      */
     String transform(String json,
                      MultivaluedMap<String, String> headers,

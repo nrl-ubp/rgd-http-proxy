@@ -1,6 +1,6 @@
 package com.ubp.rgd.proxy.resources;
 
-import com.ubp.rgd.proxy.services.SecretsManagerResolver;
+import com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver;
 import com.ubp.rgd.proxy.services.TestSecretsManagers;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
@@ -77,7 +77,7 @@ class SecretsManagerEndpointTest {
     void proxyRejectsUnknownValue() {
         RestAssured.given()
                 .header(TestSecretsManagers.HEADER, "MC")
-                .get("/proxy/persons")
+                .get("/proxy/persons/api/v1/persons/1")
                 .then()
                 .statusCode(400)
                 .body(containsString("MC"));

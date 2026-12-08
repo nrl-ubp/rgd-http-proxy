@@ -1,0 +1,14 @@
+{
+  "root-context": "/proxy",
+  "proxies": [
+    {
+      "name": "PersonServer",
+      "root-path-context": "/persons",
+      "enabled": true,
+      "target-scheme": "http",
+      "target-server": "localhost",
+      "target-server-port": 37200,
+      "target-api-transform-config-file": "./src/test/resources/rps_transform_config.json"
+    }
+  ]
+}

@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * To test transformation of a sample json structure containing sensitive data, a sample web service is created before
  * tests runs. It exposes a sample functional service providing sensitive data. Protection is done with the
  * proxy quarkus server mounted by the test. The proxy intercept payloads of certain endpoints defined in the
- * rps_transform_config.json file.
+ * rps_transform_config.json file, the transform configuration of PersonServer in http_transform_config.json.
  *
  */
 @QuarkusTest
@@ -49,7 +49,7 @@ class ProxyServiceTest {
     private static final Logger LOG = LoggerFactory.getLogger(ProxyServiceTest.class);
 
     public static final String apiPathUrl = "/api/v1/persons/1";
-    public static final String proxyPathUrl = String.format("/proxy%s", apiPathUrl);
+    public static final String proxyPathUrl = String.format("/proxy/persons%s", apiPathUrl);
     public static final String proxyConcatUrl = "/utils/wdx1/concat";
 
     private static HttpServer server;

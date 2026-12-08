@@ -19,12 +19,79 @@ The application can be configured using files in the `rgd-proxy-hub` folder (see
 [Project structure](#project-structure)). The application reads them as `./config/...`, relative to
 its working directory: start it, and run the Maven commands below, from `rgd-proxy-hub`.
 - application.properties : main configuration file for the application. **See the SAMPLE application.properties to configure the applicaiton.**
+- http_transform_config.json : the servers proxied under `/proxy`, each with its own transform configuration,
+  see [Proxied servers](#proxied-servers).
 - krb5.ini and login.conf are configuration file for the Kerberos configuration and jass login config  used by GSSAPI.
 - certs folder contains the rgd.keytab file and the HTTPS ssl certificate and key. See main application.properties file to configure the app.
   To get keytab file for each environment must be obtained from cyberark. Certs for SSL HTTPS connection must be obtained from windows team.
-  For development, you can generate self signed certs using the maven command `mvn exec:java`, run from `rgd-proxy-hub`.
+  For development, you can generate self signed certs using the maven command `mvn exec:java`, run from `rgd-proxy-hub`:
+  it writes `private_key.pem`, `certificate.pem` and, when absent, `serverkeystore.p12` (HTTPS of the proxy),
+  `client-keystore.p12` (client certificate sent to the proxied servers) and `client-truststore.p12` (trusting the
+  server certificate), all valid for `localhost`, with the password `changeit`.
 
 The `com.ubp.rgd.proxy.tools.ConfigGenerator` program can be used as a sample configuration generator.  
+
+### Proxied servers
+
+`/proxy` is a reverse proxy in front of several REST servers (module `rgd-proxy-rest`). Each server is
+exposed under its own `/proxy/<root-path-context>` and has its own transform configuration, declared in
+the file of `proxy.http.config-file` (default `./config/http_transform_config.json`):
+
+```json
+{
+  "root-context": "/proxy",
+  "proxies": [
+    {
+      "name": "WDX1",
+      "root-path-context": "/wdx1",
+      "enabled": true,
+      "target-scheme": "https",
+      "target-server": "wdxev2.corp.ubp.ch",
+      "target-server-port": 443,
+      "target-base-path": "",
+      "target-service-principal": "HTTP/wdxev2.corp.ubp.ch",
+      "target-api-transform-config-file": "./config/wdx1-transform-config-r14.4.1.json"
+    },
+    {
+      "name": "PersonServer",
+      "root-path-context": "/persons",
+      "target-server": "localhost",
+      "target-server-port": 443,
+      "target-api-transform-config-file": "./config/rps_transform_config.json"
+    }
+  ]
+}
+```
+
+A request to `/proxy/wdx1/api/v1/persons/1` is forwarded to
+`https://wdxev2.corp.ubp.ch:443/api/v1/persons/1`, and transformed with the endpoint configurations of
+`wdx1-transform-config-r14.4.1.json`, whose `endpoint-path` are matched against `/api/v1/persons/1`: the
+path below `/proxy/<root-path-context>`.
+
+| Key | Default | |
+| --- | --- | --- |
+| `root-context` | `/proxy` | Only `/proxy` is supported. |
+| `name` | (required) | Unique; in the logs and in the `proxy` tag of the `ubp_proxy_forward` metrics. |
+| `root-path-context` | (required) | A single path segment, unique, compared ignoring case. |
+| `enabled` | `true` | A disabled server is answered 404. |
+| `target-scheme` | `https` | `http` or `https`. |
+| `target-server`, `target-server-port` | (required) | The host and port of the server. |
+| `target-base-path` | none | Prefixed to every forwarded path, e.g. `/api`. |
+| `target-service-principal` | `proxy.kerberos.target-service-principal` | The Kerberos SPN the downstream `Negotiate` ticket is requested for. |
+| `target-api-transform-config-file` | (required) | The endpoint transform configuration of the server, see below. |
+
+Every server uses the same authentication scheme (see `proxy.kerberos.*`); only its SPN differs. The TLS of the
+requests to the servers is configured by `proxy.ssl.*`: `trust-all` (default `true`) accepts any certificate
+without verifying the hostname; otherwise the servers are trusted through `proxy.ssl.truststore.path` (default
+`./config/certs/client-truststore.p12`), or the JVM cacerts when that file does not exist, and the client
+certificate of `proxy.ssl.keystore.path` (default `./config/certs/client-keystore.p12`) is sent when that file
+exists. A store that exists but cannot be loaded stops the application. A request
+to an unknown or disabled `root-path-context` is answered 404. The file and the transform configuration of
+every enabled server are read at startup, and any defect stops the application.
+
+> `proxy.target.base-url` and `proxy.transform.config-file` are gone: a single proxied server is now a
+> `proxies` entry of `http_transform_config.json`, and its URL changes from `/proxy/<path>` to
+> `/proxy/<root-path-context>/<path>`.
 
 ### JSON paths in the transform configuration
 
@@ -433,7 +500,8 @@ the application, which assembles them into a **single uber-jar**,
 | `rgd-proxy-tds` | `rgd-proxy-tds` | TDS gateway (`com.ubp.rgd.proxy.tds`): a SQL Server endpoint, implementing the TDS protocol, for regular SQL Server clients. Pure Java. See [TDS gateway](#tds-gateway). |
 | `rgd-proxy-mongo` | `rgd-proxy-mongo` | MongoDB gateway (`com.ubp.rgd.proxy.mongo`): a MongoDB endpoint, implementing the MongoDB wire protocol, for regular MongoDB clients. BSON codecs only, no driver. See [MongoDB gateway](#mongodb-gateway). |
 | `rgd-proxy-queue` | `rgd-proxy-queue` | IBM MQ queue proxy (`com.ubp.rgd.proxy.queue`): the reactive pipelines of the routes, the IBM MQ connections (`IbmMqConnectionFactoryProvider`), the `/api/queue/routes` endpoints, the readiness check and the route configuration (`queue.config`). The only module depending on the IBM MQ client. See [IBM MQ queue proxy](#ibm-mq-queue-proxy). |
-| `rgd-proxy-hub` | `rgd-proxy-hub` | The application: proxy, `/transform`, WDX1, security. It depends on every feature module and builds the uber-jar. Its configuration is in `rgd-proxy-hub`; its tests include the Quarkus wiring tests of the features (`com.ubp.rgd.proxy.wiring`). |
+| `rgd-proxy-rest` | `rgd-proxy-rest` | HTTP(S) proxy (`com.ubp.rgd.proxy.rest`): the `/proxy/<context>/**` resource, the servers of `http_transform_config.json` (`HttpProxyRegistry`), the request and response transformation filters, the forwarding (`ProxyService`), the secrets manager header (`rest.secrets.SecretsManagerResolver`) and the `DownstreamAuthorization` contract the application implements for Kerberos. See [Proxied servers](#proxied-servers). |
+| `rgd-proxy-hub` | `rgd-proxy-hub` | The application: authentication (`AuthFilter`, Kerberos, downstream tickets), `/transform`, WDX1. It depends on every feature module and builds the uber-jar. Its configuration is in `rgd-proxy-hub`; its tests include the Quarkus wiring tests of the features (`com.ubp.rgd.proxy.wiring`). |
 | `rgd-proxy-fuzzysearch` | `rgd-proxy-fuzzysearch` | Fuzzy search (`com.ubp.rgd.proxy.fuzzysearch`): fuzzy person search over the protected `PERSON` table, under `/api/fuzzy-search`. EclipseLink on its own `fuzzy-search` datasource, OpenSearch, FastText (JNI). JVM only: left out of the native builds. See [Fuzzy search](#fuzzy-search). |
 
 The feature modules are plain jars carrying a Jandex index (`jandex-maven-plugin`), which is all
@@ -1783,10 +1851,10 @@ Change version accordingly.
 
 Test with curl (option -k to ignore self signed cert validation)
 
-`curl -k https://localhost:8443/proxy/`
+`curl -k https://localhost:8443/proxy/persons/`
 
 Use current user credentials to test Kerberos support in a powershell window:
 
-`Invoke-WebRequest -uri "https://tokenization-secure-gvz-e01.corp.ubp.ch/proxy/me" -UseDefaultCredentials`
+`Invoke-WebRequest -uri "https://tokenization-secure-gvz-e01.corp.ubp.ch/proxy/wdx1/me" -UseDefaultCredentials`
 
 See *.sh and *.ps1 scripts for more cool scripts.

@@ -1,7 +1,6 @@
 package com.ubp.rgd.proxy.security.ldap;
 
 import com.ubp.rgd.proxy.security.KerberosConstants;
-import com.ubp.rgd.proxy.services.ProxyService;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
@@ -23,7 +22,7 @@ import java.util.List;
  */
 @ApplicationScoped
 public class LdapClient {
-    private static final Logger LOG = LoggerFactory.getLogger(ProxyService.class);
+    private static final Logger LOG = LoggerFactory.getLogger(LdapClient.class);
 
     @ConfigProperty(name = "proxy.kerberos.ldap-url", defaultValue = KerberosConstants.DEFAULT_LDAP_URL)
     String ldapUrl;

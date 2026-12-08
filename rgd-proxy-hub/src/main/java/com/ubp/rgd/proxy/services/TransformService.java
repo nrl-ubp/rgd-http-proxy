@@ -1,5 +1,6 @@
 package com.ubp.rgd.proxy.services;
 
+import com.ubp.rgd.proxy.rest.secrets.SecretsManagerResolver;
 import com.ubp.rgd.proxy.transform.model.Evidence;
 import com.ubp.rgd.proxy.transform.model.ProcessingContext;
 import com.ubp.rgd.proxy.transform.model.RightContext;
@@ -100,7 +101,7 @@ public class TransformService {
      * @param request the transform request (list of sets)
      * @return the transformed values grouped per set, in input order
      * @throws TransformException on invalid input or any transformation error
-     * @throws com.ubp.rgd.proxy.exception.UnknownSecretsManagerException (400) when a set names a
+     * @throws com.ubp.rgd.proxy.rest.secrets.UnknownSecretsManagerException (400) when a set names a
      *         jurisdiction absent from the secrets manager mapping file
      */
     public TransformResponse transform(TransformRequest request) throws TransformException {

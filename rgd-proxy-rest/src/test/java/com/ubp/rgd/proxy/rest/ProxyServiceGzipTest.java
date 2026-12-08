@@ -1,4 +1,4 @@
-package com.ubp.rgd.proxy.services;
+package com.ubp.rgd.proxy.rest;
 
 import org.junit.jupiter.api.Test;
 

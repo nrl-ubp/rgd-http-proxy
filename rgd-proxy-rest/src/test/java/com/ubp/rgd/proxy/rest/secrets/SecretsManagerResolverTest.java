@@ -1,6 +1,5 @@
-package com.ubp.rgd.proxy.services;
+package com.ubp.rgd.proxy.rest.secrets;
 
-import com.ubp.rgd.proxy.exception.UnknownSecretsManagerException;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
@@ -12,9 +11,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static com.ubp.rgd.proxy.services.TestSecretsManagers.CH;
-import static com.ubp.rgd.proxy.services.TestSecretsManagers.HEADER;
-import static com.ubp.rgd.proxy.services.TestSecretsManagers.LU;
+import static com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers.CH;
+import static com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers.HEADER;
+import static com.ubp.rgd.proxy.rest.secrets.TestSecretsManagers.LU;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -92,7 +91,7 @@ class SecretsManagerResolverTest {
     @Test
     @DisplayName("The shipped mapping file is valid")
     void shippedFileIsValid() {
-        SecretsManagerResolver shipped = TestSecretsManagers.resolver("./config/secrets_manager_mapping.json");
+        SecretsManagerResolver shipped = TestSecretsManagers.resolver("../rgd-proxy-hub/config/secrets_manager_mapping.json");
         assertEquals(shipped.resolve("LU"), shipped.defaultSecretsManager());
     }
 

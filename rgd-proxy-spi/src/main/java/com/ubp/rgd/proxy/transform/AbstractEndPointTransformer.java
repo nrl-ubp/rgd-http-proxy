@@ -6,19 +6,13 @@ import com.ubp.rgd.proxy.transform.model.ProcessingContext;
 import com.ubp.rgd.proxy.transform.model.ValueKind;
 import com.ubp.rgd.proxy.transform.model.ValueMapping;
 import com.ubp.rgd.proxy.transform.model.MappedValue;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.*;
 import com.ubp.rgd.proxy.transform.config.EndPointTransformConfig;
 import com.ubp.rgd.proxy.transform.config.EntityTransformConfig;
 import com.ubp.rgd.proxy.transform.config.HeaderTransformConfig;
 import com.ubp.rgd.proxy.transform.config.UrlQueryTransformConfig;
-import jakarta.annotation.PostConstruct;
 import jakarta.ws.rs.core.MultivaluedMap;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-import java.io.File;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.*;
@@ -134,24 +128,6 @@ public abstract class AbstractEndPointTransformer implements EndPointTransformer
         return Collections.singletonList(result);
     }
 
-    @ConfigProperty(name = "proxy.transform.config-file", defaultValue="./config/rps_transform_config.json")
-    String transformConfigFile;
-
-    /**
-     * List of end point configuration mapping the methods and path to transform
-     */
-    private List<EndPointTransformConfig> endpointConfig;
-
-    @PostConstruct
-    public void init() throws IOException {
-        LOG.info("Now loading transform configuration from {}", transformConfigFile);
-        ObjectMapper objectMapper = new ObjectMapper();
-        endpointConfig = objectMapper.readValue(new File(transformConfigFile), new TypeReference<>() { } );
-        if (endpointConfig == null) {
-            LOG.error("Transform config is null and has not been loaded.");
-        }
-    }
-
     private RightContext getRightContext(EndPointTransformConfig cfg) {
         return toRightContext(cfg.getRightContextEvidences());
     }
@@ -222,28 +198,6 @@ public abstract class AbstractEndPointTransformer implements EndPointTransformer
             LOG.warn("Action is not present in the endpoint transformation transform context. Using default: {}", action);
         }
         return action;
-    }
-
-    /**
-     * Get the EndPointTransformConfig that matches the apiMethod and the apiPAth.
-     * WARNING: If more that one config matches the apiPath then the FIRST matched config is returned.
-     * Be sure to have one config per method, path and when (BEFORE, AFTER) triplet.
-     * @param apiMethod the method to protect GET, POST, PUT, DELETE ...
-     * @param apiPath the path of the API
-     * @param when AFTER or BEFORE means if we need to apply transformation after the proxified API resource to be invoked.
-     * @return EndPointTransformConfig corresponding to the parameters. Null if none found, meaning, no transform required.
-     */
-    @Override
-    public EndPointTransformConfig getEndpointTransformConfig(String apiMethod, String apiPath, String when) {
-        List<EndPointTransformConfig> matched = endpointConfig.stream().filter(cfg -> cfg.getEndpointMethods().contains(apiMethod.toUpperCase()) &&
-                Pattern.matches(cfg.getEndpointPath().toLowerCase(), apiPath) && cfg.getEndpointTransformWhen().equalsIgnoreCase(when)).toList();
-
-        if (matched.size() > 1) {
-            LOG.warn("DUPLICATE endpoint transformation configuration detected for {} > {} > {} ", apiMethod, when, apiPath);
-            LOG.warn("Using first configuration encountered. You must fix the configuration file: {}", transformConfigFile);
-        }
-
-        return matched.isEmpty() ? null : matched.getFirst();
     }
 
     /**
@@ -407,7 +361,6 @@ public abstract class AbstractEndPointTransformer implements EndPointTransformer
      * @param secretsManager the secrets manager to use, {@code null} for the tokenizer's default
      * @return JSON object String with transformed data for the request body
      * @throws TransformException in case of any problem with RPS transform
-     * @see #getEndpointTransformConfig(String, String, String) to get a proper config
      */
     @Override
     public String transform(String json,

@@ -1,7 +1,6 @@
-package com.ubp.rgd.proxy.services;
+package com.ubp.rgd.proxy.rest.secrets;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ubp.rgd.proxy.exception.UnknownSecretsManagerException;
 import com.ubp.rgd.proxy.transform.DefaultSecretsManagerProvider;
 import com.ubp.rgd.proxy.transform.config.SecretsManagerMappingConfig;
 import io.quarkus.runtime.Startup;
@@ -41,7 +40,7 @@ public class SecretsManagerResolver implements DefaultSecretsManagerProvider {
 
     private static final Logger LOG = LoggerFactory.getLogger(SecretsManagerResolver.class);
 
-    /** Request property where the PreFilter leaves the resolved id for the PostFilter. */
+    /** Request property where the ProxyRequestFilter leaves the resolved id for the ProxyResponseFilter. */
     public static final String REQUEST_PROPERTY = "proxy.secrets-manager";
 
     @ConfigProperty(name = "proxy.transform.http-secrets-manager-header", defaultValue = "X-Proxy-Jurisdiction")
@@ -59,6 +58,22 @@ public class SecretsManagerResolver implements DefaultSecretsManagerProvider {
     @PostConstruct
     void init() {
         load();
+    }
+
+    /**
+     * Build a resolver outside CDI, e.g. in the tests.
+     *
+     * @param headerName  the name of the header selecting the secrets manager
+     * @param mappingFile the secrets manager mapping file
+     * @return the resolver, loaded and validated like the bean of the application
+     * @throws IllegalStateException on any defect of the mapping file
+     */
+    public static SecretsManagerResolver load(String headerName, String mappingFile) {
+        SecretsManagerResolver resolver = new SecretsManagerResolver();
+        resolver.headerName = headerName;
+        resolver.mappingFile = mappingFile;
+        resolver.load();
+        return resolver;
     }
 
     /** @return the name of the header selecting the secrets manager */

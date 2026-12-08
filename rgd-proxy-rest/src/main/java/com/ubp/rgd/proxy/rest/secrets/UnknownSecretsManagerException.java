@@ -1,4 +1,4 @@
-package com.ubp.rgd.proxy.exception;
+package com.ubp.rgd.proxy.rest.secrets;
 
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.core.MediaType;

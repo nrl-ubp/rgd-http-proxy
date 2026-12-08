@@ -13,21 +13,22 @@ L'exposition se fait sur `http://<host>:8080/q/metrics` (format texte Prometheus
 
 ### `ubp_proxy_forward`
 
-Produite par `ProxyService.recordForwardDuration(method, path, durationMs)`
-(`src/main/java/com/ubp/rgd/proxy/services/ProxyService.java`), appelee apres chaque appel
-sortant vers l'API proxifiee. Trois **gauges** portent le meme nom, differenciees par le tag
+Produite par `ProxyService.recordForwardDuration(proxy, method, path, durationMs)`
+(`rgd-proxy-rest/src/main/java/com/ubp/rgd/proxy/rest/ProxyService.java`), appelee apres chaque appel
+sortant vers un serveur proxifie. Trois **gauges** portent le meme nom, differenciees par le tag
 `stat` :
 
 ```
-ubp_proxy_forward{method="GET",uri="persons/123",stat="min"} 12.0
-ubp_proxy_forward{method="GET",uri="persons/123",stat="max"} 480.0
-ubp_proxy_forward{method="GET",uri="persons/123",stat="avg"} 65.3
+ubp_proxy_forward{proxy="WDX1",method="GET",uri="/persons/123",stat="min"} 12.0
+ubp_proxy_forward{proxy="WDX1",method="GET",uri="/persons/123",stat="max"} 480.0
+ubp_proxy_forward{proxy="WDX1",method="GET",uri="/persons/123",stat="avg"} 65.3
 ```
 
 | Tag | Valeur | Remarque |
 |---|---|---|
+| `proxy` | `name` du serveur proxifie dans `http_transform_config.json` | |
 | `method` | `GET`, `POST`, `PUT`, `DELETE`, `PATCH` | |
-| `uri` | chemin proxifie sans query string | valeur brute : les identifiants sont dans le chemin |
+| `uri` | chemin sous `/proxy/<root-path-context>`, sans query string | valeur brute : les identifiants sont dans le chemin |
 | `stat` | `min` / `max` / `avg` | agregats **cumulatifs depuis le demarrage du process** |
 
 Points importants pour le dashboard :

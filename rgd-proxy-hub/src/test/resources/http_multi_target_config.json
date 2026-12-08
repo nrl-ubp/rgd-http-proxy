@@ -1,0 +1,32 @@
+{
+  "root-context": "/proxy",
+  "proxies": [
+    {
+      "name": "ServerA",
+      "root-path-context": "/a",
+      "target-scheme": "http",
+      "target-server": "localhost",
+      "target-server-port": 37201,
+      "target-service-principal": "HTTP/a.example.com",
+      "target-api-transform-config-file": "./src/test/resources/http_target_a_transform_config.json"
+    },
+    {
+      "name": "ServerB",
+      "root-path-context": "/b",
+      "target-scheme": "http",
+      "target-server": "localhost",
+      "target-server-port": 37202,
+      "target-base-path": "/base",
+      "target-api-transform-config-file": "./src/test/resources/http_target_b_transform_config.json"
+    },
+    {
+      "name": "Disabled",
+      "root-path-context": "/off",
+      "enabled": false,
+      "target-scheme": "http",
+      "target-server": "localhost",
+      "target-server-port": 37203,
+      "target-api-transform-config-file": "./src/test/resources/does_not_exist.json"
+    }
+  ]
+}

@@ -31,6 +31,7 @@
         <module>rgd-proxy-mongo</module>
         <module>rgd-proxy-queue</module>
         <module>rgd-proxy-fuzzysearch</module>
+        <module>rgd-proxy-rest</module>
         <module>rgd-proxy-hub</module>
     </modules>
 
@@ -140,6 +141,11 @@
             <dependency>
                 <groupId>com.ubp.rgd.proxy</groupId>
                 <artifactId>rgd-proxy-mongo</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.ubp.rgd.proxy</groupId>
+                <artifactId>rgd-proxy-rest</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -3,16 +3,19 @@
   "proxies": [
     {
       "name": "WDX1",
-      "root-path-context": "/wdx",
+      "root-path-context": "/wdx1",
       "enabled": true,
+      "target-scheme": "https",
       "target-server": "wdxev2.corp.ubp.ch",
       "target-server-port": 443,
+      "target-service-principal": "HTTP/wdxev2.corp.ubp.ch",
       "target-api-transform-config-file": "./config/wdx1-transform-config-r14.4.1.json"
     },
     {
       "name": "PersonServer",
-      "root-path-context": "/person",
+      "root-path-context": "/persons",
       "enabled": true,
+      "target-scheme": "https",
       "target-server": "localhost",
       "target-server-port": 443,
       "target-api-transform-config-file": "./config/rps_transform_config.json"

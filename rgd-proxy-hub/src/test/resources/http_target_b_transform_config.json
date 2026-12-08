@@ -1,0 +1,12 @@
+[
+  {
+    "endpoint-path": "/persons/\\d+",
+    "endpoint-methods": ["GET"],
+    "endpoint-transform-when": "AFTER",
+    "right-context": {"Target": "WDX1", "Module": "WDX1Proxy", "Right": "Transform"},
+    "processing-context": {"Action": "Protect", "Target": "WDX1"},
+    "entity-transform-configs": [
+      {"json-path": "$.firstName", "rps-class-name": "Person", "rps-property-name": "ShortString"}
+    ]
+  }
+]

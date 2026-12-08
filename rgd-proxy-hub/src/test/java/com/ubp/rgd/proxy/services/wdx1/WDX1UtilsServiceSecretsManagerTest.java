@@ -1,5 +1,6 @@
 package com.ubp.rgd.proxy.services.wdx1;
 
+import com.ubp.rgd.proxy.services.TestSecretsManagers;
 import com.ubp.rgd.proxy.services.SecretsManagerForwardingTest;
 import com.ubp.rgd.proxy.transform.EndPointTransformer;
 import org.junit.jupiter.api.DisplayName;
