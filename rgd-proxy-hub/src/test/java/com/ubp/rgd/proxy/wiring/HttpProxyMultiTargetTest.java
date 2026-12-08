@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -86,6 +87,25 @@ class HttpProxyMultiTargetTest {
         assertEquals("/base/persons/1", received.get("B.path"), "the base path of the server is prefixed");
         assertEquals("Dupont", b.jsonPath().getString("lastName"));
         assertTrue(b.jsonPath().getString("firstName").startsWith("RG{"), b.asString());
+    }
+
+    @Test
+    @DisplayName("A request of the Swagger UI, whose path slashes are encoded, is routed like any other")
+    void swaggerUiEncodedSlashes() {
+        Response a = RestAssured.given().urlEncodingEnabled(false).get("/proxy/a%2Fpersons%2F1");
+        a.then().statusCode(200);
+        assertEquals("/persons/1", received.get("A.path"));
+        assertTrue(a.jsonPath().getString("lastName").startsWith("RG{"), "transformed with the rules of A");
+    }
+
+    @Test
+    @DisplayName("The OpenAPI document lists the enabled servers as the values of the context")
+    void openApiDeclaresTheContexts() {
+        List<String> contexts = RestAssured.given().accept("application/json").get("/openapi?format=json")
+                .then().statusCode(200)
+                .extract().jsonPath().getList("paths.find { it.key.startsWith('/proxy/') }.value.get.parameters"
+                        + ".find { it.name == 'context' }.schema.enum", String.class);
+        assertEquals(List.of("a", "b"), contexts);
     }
 
     @Test

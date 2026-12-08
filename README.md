@@ -89,6 +89,11 @@ exists. A store that exists but cannot be loaded stops the application. A reques
 to an unknown or disabled `root-path-context` is answered 404. The file and the transform configuration of
 every enabled server are read at startup, and any defect stops the application.
 
+From the Swagger UI, pick the server in the `context` dropdown (the enabled servers) and type the path below it
+in `path`, e.g. `/api/v1/persons/1`. The Swagger UI encodes the slashes of `path`
+(`/proxy/persons%2Fapi%2Fv1%2Fpersons%2F1`); the proxy routes such a request exactly like
+`/proxy/persons/api/v1/persons/1`. Repeated slashes in a request path are collapsed.
+
 > `proxy.target.base-url` and `proxy.transform.config-file` are gone: a single proxied server is now a
 > `proxies` entry of `http_transform_config.json`, and its URL changes from `/proxy/<path>` to
 > `/proxy/<root-path-context>/<path>`.

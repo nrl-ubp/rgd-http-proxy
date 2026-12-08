@@ -67,7 +67,7 @@ public class ProxyRequestFilter implements ContainerRequestFilter {
 
     @Override
     public void filter(ContainerRequestContext requestContext) throws IOException {
-        String requestPath = requestContext.getUriInfo().getPath().replaceAll("//", "/");
+        String requestPath = HttpProxyRegistry.normalize(requestContext.getUriInfo().getPath());
 
         // if request is not a sub path of the proxy path then do nothing
         if (!HttpProxyRegistry.isProxyPath(requestPath)) {

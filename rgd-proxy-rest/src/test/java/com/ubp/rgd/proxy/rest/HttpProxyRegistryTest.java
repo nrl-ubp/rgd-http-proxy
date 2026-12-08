@@ -77,6 +77,8 @@ class HttpProxyRegistryTest {
         assertEquals("", registry.resolve("/proxy/persons").orElseThrow().path());
         assertEquals("/", registry.resolve("/proxy/persons/").orElseThrow().path());
 
+        assertEquals("/persons/1", registry.resolve("//proxy//wdx1///persons//1").orElseThrow().path(),
+                "repeated slashes are collapsed");
         assertTrue(registry.resolve("/proxy/unknown/persons").isEmpty());
         assertTrue(registry.resolve("/proxy/off/persons").isEmpty(), "a disabled server is unknown");
         assertTrue(registry.resolve("/transform").isEmpty());

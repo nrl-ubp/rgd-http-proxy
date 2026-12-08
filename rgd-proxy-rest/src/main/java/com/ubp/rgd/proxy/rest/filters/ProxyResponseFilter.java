@@ -68,7 +68,7 @@ public class ProxyResponseFilter implements ContainerResponseFilter {
             return;
         }
 
-        String requestPath = requestContext.getUriInfo().getPath().replaceAll("//", "/");
+        String requestPath = HttpProxyRegistry.normalize(requestContext.getUriInfo().getPath());
 
         // if request is not a sub path of the proxy path
         Optional<ProxiedRequest> proxied = registry.resolve(requestPath);

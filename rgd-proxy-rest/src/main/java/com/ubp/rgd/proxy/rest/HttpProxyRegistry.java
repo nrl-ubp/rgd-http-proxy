@@ -91,16 +91,26 @@ public class HttpProxyRegistry {
         if (requestPath == null) {
             return false;
         }
-        String path = requestPath.toLowerCase(Locale.ROOT);
+        String path = normalize(requestPath).toLowerCase(Locale.ROOT);
         return path.equals(ROOT_CONTEXT) || path.startsWith(ROOT_CONTEXT + "/");
     }
 
     /**
-     * @param requestPath the path of a request, e.g. {@code /proxy/wdx1/api/v1/persons/1}
+     * @param requestPath the path of a request
+     * @return the path with every run of slashes collapsed into one, {@code null} for {@code null}
+     */
+    public static String normalize(String requestPath) {
+        return requestPath == null ? null : requestPath.replaceAll("/{2,}", "/");
+    }
+
+    /**
+     * @param requestPath the decoded path of a request, e.g. {@code /proxy/wdx1/api/v1/persons/1}, repeated
+     *                    slashes allowed
      * @return the server and the path below its context, e.g. {@code /api/v1/persons/1}; empty when the
      *         path is not one of {@value #ROOT_CONTEXT} or names no enabled server
      */
     public Optional<ProxiedRequest> resolve(String requestPath) {
+        requestPath = normalize(requestPath);
         if (!isProxyPath(requestPath)) {
             return Optional.empty();
         }
